@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { repositorioDemo } from "../src/lib/demo";
+import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar } from "../src/lib/reglas";
+
+describe("número de contenedor", () => {
+  it("normaliza mayúsculas y espacios", () => expect(normalizarNumero(" smlu463176 3 ")).toBe("SMLU4631763"));
+  it("exige 4 letras y 7 números", () => {
+    expect(formatoValido("SMLU4631763")).toBe(true);
+    expect(formatoValido("SML4631763")).toBe(false);
+  });
+  it("calcula el dígito ISO 6346", () => expect(digitoControl("CSQU305438")).toBe(3));
+});
+
+describe("archivos", () => {
+  it("la pre-cita solo en PDF y máximo 5 MB", () => {
+    expect(errorArchivo({ type: "image/png", size: 1 }, "precita")).toBeTruthy();
+    expect(errorArchivo({ type: "image/png", size: 1 }, "factura")).toBeNull();
+    expect(errorArchivo({ type: "application/pdf", size: 6e6 }, "precita")).toBeTruthy();
+  });
+});
+
+describe("documentos de respaldo", () => {
+  it("acepta por extensión y limita a 10 MB", () => {
+    expect(errorDocumento({ name: "Permiso.DOCX", size: 1000 })).toBeNull();
+    expect(errorDocumento({ name: "virus.exe", size: 1 })).toBeTruthy();
+    expect(errorDocumento({ name: "a.pdf", size: 11 * 1024 * 1024 })).toBeTruthy();
+  });
+  it("guarda, quita y restaura en la demostración", async () => {
+    const repo = repositorioDemo();
+    const c = (await repo.contenedores())[0];
+    await repo.subirDocumento(c.envioId, c.id, new File(["x"], "permiso.pdf"));
+    const [d] = await repo.documentos();
+    await repo.quitarDocumento(d.id, true);
+    expect((await repo.documentos())[0].quitado).toBe(true);
+  });
+});
+
+describe("lista por BL", () => {
+  it("agrupa los contenedores de un BL en una sola fila", async () => {
+    const envios = agruparEnvios(await repositorioDemo().contenedores(), "activos");
+    expect(envios).toHaveLength(4);
+    const doble = envios.find((e) => e.bl === "SMLU9342416A")!;
+    expect(doble.contenedores.map((c) => c.numero)).toEqual(["SMLU4631763", "SMLU7932400"]);
+  });
+  it("busca un BL por el número de cualquiera de sus contenedores", async () => {
+    const envios = agruparEnvios(await repositorioDemo().contenedores(), "activos");
+    expect(filtrar(envios, { ...SIN_FILTROS, texto: "smlu 793240 0" }).map((e) => e.bl)).toEqual(["SMLU9342416A"]);
+    expect(filtrar(envios, { ...SIN_FILTROS, texto: "alitas" })).toHaveLength(1);
+    expect(filtrar(envios, { ...SIN_FILTROS, tipo: "consignacion" })).toHaveLength(1);
+  });
+  it("ordena por ETA", async () => {
+    const etas = ordenar(agruparEnvios(await repositorioDemo().contenedores(), "activos"), "eta", true).map((e) => e.eta);
+    expect(etas).toEqual([...etas].sort());
+  });
+  it("el estado del BL sigue a sus contenedores", async () => {
+    const repo = repositorioDemo();
+    const ids = (await repo.contenedores()).filter((c) => c.bl === "SMLU9342416A").map((c) => c.id);
+    await repo.marcarLlegada([ids[0]]);
+    const e = agruparEnvios(await repo.contenedores(), "activos").find((x) => x.bl === "SMLU9342416A")!;
+    expect(e.estado).toBe("en_cuba");
+    expect(e.conteo).toEqual({ enviado: 1, en_cuba: 1, listo: 0 });
+  });
+  it("un BL archivado solo aparece en archivados", async () => {
+    const repo = repositorioDemo();
+    const todos = await repo.contenedores();
+    await repo.archivar(todos.filter((c) => c.bl === "CWPS26303232").map((c) => c.id), true);
+    const despues = await repo.contenedores();
+    expect(agruparEnvios(despues, "activos")).toHaveLength(3);
+    expect(agruparEnvios(despues, "archivados").map((e) => e.bl)).toEqual(["CWPS26303232"]);
+  });
+  it("cuenta días sin desfase", () => expect(diasHasta("2026-12-15", new Date(2026, 11, 14, 23, 59))).toBe(1));
+});
+
+describe("productos", () => {
+  it("el pollo pide corte y el producto se muestra completo", async () => {
+    const cat = await repositorioDemo().catalogos();
+    expect(llevaCorte("Pollo", cat.productos)).toBe(true);
+    expect(llevaCorte("POLLO ahumado", cat.productos)).toBe(true);
+    expect(llevaCorte("Soda Ritz", cat.productos)).toBe(false);
+    expect(nombreProducto({ producto: "Pollo", marca: "X", corte: "Cuartos" })).toBe("Pollo, cuartos, X");
+    expect(nombreProducto({ producto: "Soda Ritz", marca: "Ritz", corte: null })).toBe("Soda Ritz, Ritz");
+  });
+});
+
+describe("envío", () => {
+  const base = { id: null, bl: "NUEVO1", tipo: "comercial" as const, naviera: "a", importadora: "b", nacionalizadora: "c", cliente: "d", eta: "2026-12-20", entregaDocumentos: null, notas: "" };
+  it("rechaza BL y contenedor repetidos", async () => {
+    const repo = repositorioDemo();
+    const todos = await repo.contenedores();
+    const x = todos[0];
+    const errores = erroresEnvio({ ...base, bl: x.bl, contenedores: [{ id: null, numero: x.numero, producto: "p", marca: "m", corte: "" }] }, todos, await repo.catalogos());
+    expect(errores).toHaveLength(2);
+  });
+  it("exige tipo, marca y, en el pollo, el corte", async () => {
+    const repo = repositorioDemo();
+    const cat = await repo.catalogos();
+    const sin = erroresEnvio({ ...base, tipo: "", contenedores: [{ id: null, numero: "TGHU2905612", producto: "Pollo", marca: "", corte: "" }] }, [], cat);
+    expect(sin).toEqual(expect.arrayContaining([expect.stringContaining("tipo de envío"), expect.stringContaining("marca"), expect.stringContaining("corte")]));
+    expect(erroresEnvio({ ...base, contenedores: [{ id: null, numero: "TGHU2905611", producto: "Pollo", marca: "m", corte: "Alitas" }] }, [], cat)).toEqual([]);
+  });
+  it("un producto, marca y cliente nuevos se agregan solos al guardar, sin duplicar", async () => {
+    const repo = repositorioDemo();
+    await repo.guardarEnvio({ ...base, cliente: "lorkin", contenedores: [{ id: null, numero: "TGHU2905611", producto: "Aceite", marca: "Marca Nueva", corte: "" }] });
+    await repo.guardarEnvio({ ...base, bl: "NUEVO2", cliente: "LORKIN", contenedores: [{ id: null, numero: "FCIU5589134", producto: "ACEITE", marca: "marca nueva", corte: "" }] });
+    const cat = await repo.catalogos();
+    expect(cat.productos.filter((p) => p.nombre.toLowerCase() === "aceite")).toHaveLength(1);
+    expect(cat.marcas.filter((p) => p.nombre.toLowerCase() === "marca nueva")).toHaveLength(1);
+    expect(cat.clientes.filter((p) => p.nombre.toLowerCase() === "lorkin")).toHaveLength(1);
+  });
+});
+
+describe("catálogos", () => {
+  it("renombrar cambia los envíos que lo usan y desactivar los conserva", async () => {
+    const repo = repositorioDemo();
+    const cat = await repo.catalogos();
+    const marca = cat.marcas.find((m) => m.nombre === "Ritz")!;
+    await repo.renombrarCatalogo("marcas", marca.id, "Ritz Original");
+    expect((await repo.contenedores()).some((c) => c.marca === "Ritz Original")).toBe(true);
+    await repo.activarCatalogo("marcas", marca.id, false);
+    expect((await repo.catalogos()).marcas.find((m) => m.id === marca.id)!.activo).toBe(false);
+    expect((await repo.contenedores()).some((c) => c.marca === "Ritz Original")).toBe(true);
+    await expect(repo.renombrarCatalogo("marcas", marca.id, "marca de ejemplo")).rejects.toThrow();
+    await repo.agregarCatalogo("cortes", "Pollo entero");
+    expect((await repo.catalogos()).cortes).toHaveLength(5);
+  });
+});
+
+describe("ciclo de estados en la demostración", () => {
+  it("no permite «listo» sin haber llegado y deja historial al deshacer", async () => {
+    const repo = repositorioDemo();
+    const c = (await repo.contenedores()).find((x) => x.estado === "enviado")!;
+    const f = new File(["x"], "a.pdf", { type: "application/pdf" });
+    await expect(repo.marcarListo(c.id, f, f)).rejects.toThrow();
+    await repo.marcarLlegada([c.id]);
+    await repo.marcarListo(c.id, f, f);
+    await repo.deshacerEstado(c.id);
+    const despues = (await repo.contenedores()).find((x) => x.id === c.id)!;
+    expect(despues.estado).toBe("en_cuba");
+    expect(despues.precitaPath).toBeNull();
+    expect(await repo.historial(c.id)).toHaveLength(4);
+  });
+});
