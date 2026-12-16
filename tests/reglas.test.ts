@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { repositorioDemo } from "../src/lib/demo";
-import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar } from "../src/lib/reglas";
+import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar, validarNombre } from "../src/lib/reglas";
 
 describe("número de contenedor", () => {
   it("normaliza mayúsculas y espacios", () => expect(normalizarNumero(" smlu463176 3 ")).toBe("SMLU4631763"));
@@ -133,10 +133,21 @@ describe("ciclo de estados en la demostración", () => {
     await expect(repo.marcarListo(c.id, f, f)).rejects.toThrow();
     await repo.marcarLlegada([c.id]);
     await repo.marcarListo(c.id, f, f);
-    await repo.deshacerEstado(c.id);
+    await expect(repo.deshacerEstado(c.id, "en_cuba")).rejects.toThrow("Otra persona");
+    await repo.deshacerEstado(c.id, "listo");
+    await expect(repo.deshacerEstado(c.id, "listo")).rejects.toThrow("Otra persona");
     const despues = (await repo.contenedores()).find((x) => x.id === c.id)!;
     expect(despues.estado).toBe("en_cuba");
     expect(despues.precitaPath).toBeNull();
     expect(await repo.historial(c.id)).toHaveLength(4);
+  });
+});
+
+describe("validarNombre", () => {
+  it("limpia espacios", () => expect(validarNombre("  Ana   López ")).toEqual({ nombre: "Ana López" }));
+  it("rechaza vacío, corto y largo", () => {
+    expect(validarNombre("   ").error).toBeTruthy();
+    expect(validarNombre("A").error).toBeTruthy();
+    expect(validarNombre("x".repeat(61)).error).toBeTruthy();
   });
 });

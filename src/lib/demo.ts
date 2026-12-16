@@ -2,7 +2,7 @@
 import { normalizarNumero, pareceDePollo, sinTildes } from "./reglas";
 import type { CambioEstado, Catalogos, Contenedor, Documento, Estado, ItemCatalogo, Lista, Repositorio, Tipo } from "./types";
 
-const YO = "Usuario demo";
+let YO = "Usuario demo";
 const archivos = new Map<string, string>();
 
 const iso = (dias: number) => {
@@ -92,6 +92,7 @@ export function repositorioDemo(): Repositorio {
   return {
     demo: true,
     async usuario() { return { nombre: YO, correo: "demo@ejemplo.com" }; },
+    async actualizarPerfil(nombre) { YO = nombre.replace(/\s+/g, " ").trim(); },
     async contenedores() { return leer().c.map((c) => ({ ...c })); },
     async catalogos() { return JSON.parse(JSON.stringify(leer().cat)); },
     async historial(id) { return [...(leer().h[id] ?? [])].reverse(); },
@@ -155,8 +156,9 @@ export function repositorioDemo(): Repositorio {
       c.listoPor = YO;
       persistir();
     },
-    async deshacerEstado(id) {
+    async deshacerEstado(id, esperado) {
       const c = buscar(id);
+      if (c.estado !== esperado) throw new Error("Otra persona cambió este contenedor. Se actualizó la pantalla: revisa su estado y vuelve a intentarlo.");
       if (c.estado === "listo") {
         cambiar(c, "en_cuba");
         Object.assign(c, { listoEn: null, listoPor: null, precitaPath: null, facturaPath: null });

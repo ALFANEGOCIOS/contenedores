@@ -31,7 +31,13 @@ do $$ declare v uuid; begin
   perform marcar_llegada(array[v]);
   insert into storage.objects values ('documentos', v || '/precita-a.pdf'), ('documentos', v || '/factura-a.pdf');
   perform marcar_listo(v, v || '/precita-a.pdf', v || '/factura-a.pdf');
-  perform deshacer_estado(v);
+  begin perform deshacer_estado(v, 'en_cuba'); raise exception 'FALLO: deshizo con estado viejo';
+  exception when raise_exception then if sqlerrm like 'FALLO%' then raise; end if; end;
+  perform deshacer_estado(v, 'listo');
+  begin perform deshacer_estado(v, 'listo'); raise exception 'FALLO: segundo deshacer con pantalla vieja';
+  exception when raise_exception then if sqlerrm like 'FALLO%' then raise; end if; end;
+  assert (select estado from contenedores where id = v) = 'en_cuba', 'el segundo deshacer no debe bajar a enviado';
+  assert (select llegada_en from contenedores where id = v) is not null, 'la fecha de llegada se conserva';
   assert (select estado from contenedores where id = v) = 'en_cuba';
   assert (select count(*) from historial_estados where contenedor_id = v) = 4;
   begin update contenedores set estado = 'listo'; raise exception 'FALLO: escritura directa';
@@ -45,6 +51,17 @@ do $$ declare v uuid; e uuid; begin
   perform registrar_documento(e, v, 'permiso.pdf', e || '/a.pdf', 10);
   perform quitar_documento((select id from documentos), true);
   assert (select quitado from documentos_legibles);
+end $$;
+-- perfil: cada quien cambia solo su nombre, limpio y con límites
+do $$ begin
+  perform actualizar_mi_perfil('  María   Pérez ');
+  assert (select nombre from perfiles) = 'María Pérez', 'nombre no se limpió';
+  begin perform actualizar_mi_perfil(' a '); raise exception 'FALLO: nombre corto';
+  exception when raise_exception then if sqlerrm like 'FALLO%' then raise; end if; end;
+  begin perform actualizar_mi_perfil(repeat('x', 61)); raise exception 'FALLO: nombre largo';
+  exception when raise_exception then if sqlerrm like 'FALLO%' then raise; end if; end;
+  begin update perfiles set nombre = 'hack'; raise exception 'FALLO: escribe directo';
+  exception when insufficient_privilege then null; end;
 end $$;
 select count(*) as filas_listado from listado_contenedores;
 -- con segundo factor activado pero sin verificar: no ve nada

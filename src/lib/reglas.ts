@@ -177,3 +177,10 @@ export function erroresEnvio(e: EnvioEntrada, existentes: Contenedor[], catalogo
   });
   return errores;
 }
+
+/** Nombre de perfil limpio (espacios sobrantes fuera) o el motivo por el que no vale. */
+export function validarNombre(valor: string): { nombre: string; error?: string } {
+  const nombre = valor.replace(/\s+/g, " ").trim();
+  if (nombre.length < 2 || nombre.length > 60) return { nombre, error: "El nombre debe tener entre 2 y 60 letras." };
+  return { nombre };
+}

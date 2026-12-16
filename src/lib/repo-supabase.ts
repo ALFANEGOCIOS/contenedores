@@ -39,6 +39,10 @@ export function repositorioSupabase(): Repositorio {
       }
       return { nombre: perfil?.nombre ?? "", correo: data.user?.email ?? "" };
     },
+    async actualizarPerfil(nombre) {
+      const { error } = await sb.rpc("actualizar_mi_perfil", { p_nombre: nombre });
+      fallo(error);
+    },
     async contenedores() {
       const filas: Contenedor[] = [];
       for (let desde = 0; ; desde += PAGINA) {
@@ -95,8 +99,8 @@ export function repositorioSupabase(): Repositorio {
       const { error } = await sb.rpc("marcar_listo", { p_id: id, p_precita: pre, p_factura: fac });
       fallo(error);
     },
-    async deshacerEstado(id) {
-      const { error } = await sb.rpc("deshacer_estado", { p_id: id });
+    async deshacerEstado(id, esperado) {
+      const { error } = await sb.rpc("deshacer_estado", { p_id: id, p_esperado: esperado });
       fallo(error);
     },
     async archivar(ids, archivado) {

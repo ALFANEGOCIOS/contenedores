@@ -51,6 +51,9 @@ El plan gratis (Hobby) de Vercel es solo para uso no comercial; con datos reales
 - Productos, marcas, clientes, etc. nuevos se agregan solos al guardar un envío. Los catálogos no se borran, se desactivan.
 - Los números de BL no se repiten; en los productos «Soda Ritz» y «SODA RITZ» cuentan como el mismo.
 
+- «Deshacer» comprueba el estado que se veía al confirmar. Si otra persona lo cambió antes, no se deshace y se refresca la pantalla. Si ya corriste el esquema anterior, ejecuta `supabase/migracion-deshacer.sql`.
+- «Mi perfil» (barra lateral): cada persona cambia su nombre visible; el correo no se edita. Si ya corriste el esquema anterior, ejecuta `supabase/migracion-perfil.sql`. El historial muestra el nombre actual de cada persona.
+
 ## Pendiente
 
 - Carga inicial desde el Excel «REPORTE LOGISTICA» (hace falta el archivo).

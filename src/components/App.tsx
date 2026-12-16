@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, Boxes, Download, LogOut, MoreHorizontal, Paperclip, Plus, Search, ShieldCheck, SlidersHorizontal, Tags, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Boxes, Download, LogOut, MoreHorizontal, Paperclip, Plus, Search, ShieldCheck, SlidersHorizontal, Tags, UserRound, X } from "lucide-react";
 import { exportarExcel } from "@/lib/excel";
 import { ESTADOS, SIN_FILTROS, TIPOS, agruparEnvios, diasHasta, fecha, filtrar, nombreEstado, ordenar, pasoEstado, type Columna, type Filtros } from "@/lib/reglas";
 import type { Catalogos, Contenedor, Documento, Envio, EnvioEntrada, Repositorio } from "@/lib/types";
@@ -8,6 +8,7 @@ import Catalogos_ from "./Catalogos";
 import DetalleEnvio, { type Acciones } from "./DetalleEnvio";
 import DialogoListo from "./DialogoListo";
 import FormularioEnvio, { type Adjuntos } from "./FormularioEnvio";
+import Perfil from "./Perfil";
 import Seguridad from "./Seguridad";
 import { Avance, Modal, Tipo } from "./ui";
 
@@ -31,6 +32,8 @@ export default function App({ repo }: { repo: Repositorio }) {
   const [todos, setTodos] = useState<Contenedor[] | null>(null);
   const [catalogos, setCatalogos] = useState<Catalogos>(VACIO);
   const [usuario, setUsuario] = useState("");
+  const [correo, setCorreo] = useState("");
+  const [perfil, setPerfil] = useState(false);
   const [docs, setDocs] = useState<Documento[]>([]);
   const [vista, setVista] = useState<"activos" | "archivados" | "catalogos">("activos");
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS);
@@ -59,7 +62,7 @@ export default function App({ repo }: { repo: Repositorio }) {
   }, [repo]);
 
   useEffect(() => {
-    repo.usuario().then((u) => setUsuario(u.nombre)).catch(() => {});
+    repo.usuario().then((u) => { setUsuario(u.nombre); setCorreo(u.correo); }).catch(() => {});
     cargar().catch((e) => setErrorCarga(e.message));
     const volver = () => { if (document.visibilityState === "visible") cargar().catch(() => {}); };
     document.addEventListener("visibilitychange", volver);
@@ -106,6 +109,7 @@ export default function App({ repo }: { repo: Repositorio }) {
       avisar(exito);
     } catch (e) {
       avisarError((e as Error).message);
+      await cargar().catch(() => {}); // la pantalla pudo quedar vieja: se refresca con lo que hay ahora
     }
   }
 
@@ -124,7 +128,7 @@ export default function App({ repo }: { repo: Repositorio }) {
         titulo: "Deshacer estado",
         texto: `${c.numero} volverá a «${nombreEstado(anterior)}».${c.estado === "listo" ? " La pre-cita y la factura dejarán de estar adjuntas y habrá que subirlas otra vez." : ""}`,
         boton: "Deshacer",
-        accion: () => ejecutar(() => repo.deshacerEstado(c.id), `${c.numero} volvió a «${nombreEstado(anterior)}».`),
+        accion: () => ejecutar(() => repo.deshacerEstado(c.id, c.estado), `${c.numero} volvió a «${nombreEstado(anterior)}».`),
       });
     },
     archivar: (e) => {
@@ -194,6 +198,7 @@ export default function App({ repo }: { repo: Repositorio }) {
       <button className={vista === "activos" ? "activo" : ""} onClick={() => ir("activos")}><Boxes size={20} /><span>Envíos</span></button>
       <button className={vista === "archivados" ? "activo" : ""} onClick={() => ir("archivados")}><Archive size={20} /><span>Archivados</span></button>
       <button className={vista === "catalogos" ? "activo" : ""} onClick={() => ir("catalogos")}><Tags size={20} /><span>Catálogos</span></button>
+      <button onClick={() => setPerfil(true)}><UserRound size={20} /><span>Mi perfil</span></button>
       <button onClick={() => setSeguridad(true)}><ShieldCheck size={20} /><span>Seguridad</span></button>
       <button className="salir" onClick={() => repo.salir().then(() => { if (repo.demo) { cargar(); avisar("Datos de ejemplo restablecidos."); } })}>
         <LogOut size={20} /><span>{repo.demo ? "Reiniciar demo" : "Salir"}</span>
@@ -387,6 +392,7 @@ export default function App({ repo }: { repo: Repositorio }) {
         }} />
       )}
       {formulario && <FormularioEnvio documentos={docs} envioId={formulario.envioId} contenedores={todos ?? []} catalogos={catalogos} onCerrar={() => setFormulario(null)} onGuardar={guardar} />}
+      {perfil && <Perfil repo={repo} nombre={usuario} correo={correo} onGuardado={(n) => { setUsuario(n); avisar("Nombre actualizado."); cargar().catch(() => {}); }} onCerrar={() => setPerfil(false)} />}
       {seguridad && <Seguridad demo={repo.demo} onCerrar={() => setSeguridad(false)} />}
       {confirmacion && (
         <Modal titulo={confirmacion.titulo} onCerrar={() => setConfirmacion(null)} pie={

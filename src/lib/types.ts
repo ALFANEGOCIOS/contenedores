@@ -95,13 +95,14 @@ export interface CambioEstado {
 export interface Repositorio {
   demo: boolean;
   usuario(): Promise<{ nombre: string; correo: string }>;
+  actualizarPerfil(nombre: string): Promise<void>;
   contenedores(): Promise<Contenedor[]>;
   catalogos(): Promise<Catalogos>;
   historial(contenedorId: string): Promise<CambioEstado[]>;
   guardarEnvio(envio: EnvioEntrada): Promise<void>;
   marcarLlegada(ids: string[]): Promise<void>;
   marcarListo(id: string, precita: File, factura: File): Promise<void>;
-  deshacerEstado(id: string): Promise<void>;
+  deshacerEstado(id: string, esperado: Estado): Promise<void>;
   archivar(ids: string[], archivado: boolean): Promise<void>;
   urlArchivo(path: string): Promise<string>;
   documentos(): Promise<Documento[]>;

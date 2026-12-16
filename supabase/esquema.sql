@@ -250,7 +250,8 @@ begin
   if not found then raise exception 'El contenedor no está en estado «Llegó a Cuba»'; end if;
 end $$;
 
-create function deshacer_estado(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
+-- p_esperado: el estado que la persona veía al confirmar. Si otra persona ya lo cambió, no se deshace nada.
+create function deshacer_estado(p_id uuid, p_esperado text) returns void language plpgsql security definer set search_path = public as $$
 begin
   perform exigir_equipo();
   update contenedores set
@@ -258,7 +259,10 @@ begin
     llegada_en = case when estado = 'listo' then llegada_en end,
     llegada_por = case when estado = 'listo' then llegada_por end,
     listo_en = null, listo_por = null, precita_path = null, factura_path = null
-  where id = p_id and estado <> 'enviado';
+  where id = p_id and estado = p_esperado and estado <> 'enviado';
+  if not found then
+    raise exception 'Otra persona cambió este contenedor. Se actualizó la pantalla: revisa su estado y vuelve a intentarlo.';
+  end if;
 end $$;
 
 create function archivar_contenedores(p_ids uuid[], p_archivado boolean) returns void language plpgsql security definer set search_path = public as $$
@@ -267,11 +271,21 @@ begin
   update contenedores set archivado = p_archivado where id = any(p_ids);
 end $$;
 
+create function actualizar_mi_perfil(p_nombre text) returns void language plpgsql security definer set search_path = public as $$
+declare v text := regexp_replace(btrim(coalesce(p_nombre, '')), '\s+', ' ', 'g');
+begin
+  perform exigir_equipo();
+  if char_length(v) < 2 or char_length(v) > 60 then
+    raise exception 'El nombre debe tener entre 2 y 60 letras.';
+  end if;
+  update perfiles set nombre = v where id = auth.uid();
+end $$;
+
 revoke execute on function crear_perfil(), registrar_estado(), exigir_equipo(), id_catalogo(regclass, text), id_producto(text) from public, anon, authenticated;
 revoke execute on function guardar_envio(jsonb), marcar_llegada(uuid[]), marcar_listo(uuid, text, text),
-  deshacer_estado(uuid), archivar_contenedores(uuid[], boolean), es_equipo() from public, anon;
+  deshacer_estado(uuid, text), archivar_contenedores(uuid[], boolean), es_equipo(), actualizar_mi_perfil(text) from public, anon;
 grant execute on function guardar_envio(jsonb), marcar_llegada(uuid[]), marcar_listo(uuid, text, text),
-  deshacer_estado(uuid), archivar_contenedores(uuid[], boolean), es_equipo() to authenticated;
+  deshacer_estado(uuid, text), archivar_contenedores(uuid[], boolean), es_equipo(), actualizar_mi_perfil(text) to authenticated;
 
 -- Archivos: bucket privado, 5 MB, solo PDF/JPG/PNG. Sin permiso de sobrescribir ni borrar.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
