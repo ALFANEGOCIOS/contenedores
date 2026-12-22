@@ -92,9 +92,74 @@ export interface CambioEstado {
   fecha: string;
 }
 
+export type EstadoPreventa = "revision" | "enviada" | "cancelada";
+/** Revisión hecha a mano. ok null = pendiente, true = en orden, false = con problema. */
+export interface Revision { ok: boolean | null; nota: string; por: string; en: string | null }
+export interface PreventaContenedor { id: string; numero: string | null; producto: string; marca: string; corte: string | null }
+export interface Preventa {
+  id: string;
+  tipo: Tipo;
+  bl: string | null;
+  naviera: string;
+  importadora: string;
+  nacionalizadora: string;
+  cliente: string;
+  notas: string;
+  estado: EstadoPreventa;
+  creadoPorId: string;
+  creadoPor: string;
+  creadoEn: string;
+  deudas: Revision;
+  licencia: Revision;
+  revisadoPor: string | null;
+  revisadoEn: string | null;
+  salida: string | null;
+  eta: string | null;
+  envioId: string | null;
+  motivo: string;
+  canceladaPor: string | null;
+  contenedores: PreventaContenedor[];
+}
+export interface PreventaEntrada {
+  id: string | null;
+  bl: string;
+  tipo: Tipo | "";
+  naviera: string;
+  importadora: string;
+  nacionalizadora: string;
+  cliente: string;
+  notas: string;
+  contenedores: { id: string | null; numero: string; producto: string; marca: string; corte: string }[];
+}
+/** Lo que se pide al darla por lista para enviar. Los números y el BL solo si faltaban. */
+export interface ConversionDatos { salida: string; eta: string; bl: string; numeros: Record<string, string> }
+export type EstadoSaldo = "ok" | "alerta" | "bloqueado";
+export interface VerificacionPreventa {
+  inhem: { producto: string; marca: string; ok: boolean }[];
+  saldo: { producto: string; solicitados: number; restante: number; estado: EstadoSaldo }[];
+}
+export interface Inhem {
+  id: string;
+  producto: string;
+  marca: string | null;
+  titular: "propio" | "importadora";
+  importadora: string | null;
+  numero: string;
+  registradoEn: string;
+  venceEn: string;
+  activo: boolean;
+}
+export interface InhemEntrada {
+  id: string | null; producto: string; marca: string; titular: "propio" | "importadora"; importadora: string; numero: string; registradoEn: string;
+}
+export interface Demanda { id: string; cliente: string; producto: string; cantidad: number; nota: string; activo: boolean; creadoPor: string; creadoEn: string }
+export interface Saldo { cliente: string; producto: string; total: number; consumido: number; restante: number }
+
 export interface Repositorio {
   demo: boolean;
-  usuario(): Promise<{ nombre: string; correo: string }>;
+  usuario(): Promise<{ id: string; nombre: string; correo: string }>;
+  /** Solo en la demostración: cambia de persona para probar «crea una, revisa otra». */
+  cambiarPersonaDemo?(): Promise<string>;
   actualizarPerfil(nombre: string): Promise<void>;
   contenedores(): Promise<Contenedor[]>;
   catalogos(): Promise<Catalogos>;
@@ -113,5 +178,18 @@ export interface Repositorio {
   renombrarCatalogo(lista: Lista, id: string, nombre: string): Promise<void>;
   activarCatalogo(lista: Lista, id: string, activo: boolean): Promise<void>;
   productoLlevaCorte(id: string, valor: boolean): Promise<void>;
+  preventas(): Promise<Preventa[]>;
+  guardarPreventa(e: PreventaEntrada): Promise<void>;
+  revisarPreventa(id: string, revision: "deudas" | "licencia", ok: boolean | null, nota: string): Promise<void>;
+  cancelarPreventa(id: string, motivo: string): Promise<void>;
+  convertirPreventa(id: string, datos: ConversionDatos): Promise<void>;
+  verificarPreventa(id: string): Promise<VerificacionPreventa>;
+  inhem(): Promise<Inhem[]>;
+  guardarInhem(e: InhemEntrada): Promise<void>;
+  activarInhem(id: string, activo: boolean): Promise<void>;
+  demandas(): Promise<Demanda[]>;
+  saldos(): Promise<Saldo[]>;
+  agregarDemanda(cliente: string, producto: string, cantidad: number, nota: string): Promise<void>;
+  activarDemanda(id: string, activo: boolean): Promise<void>;
   salir(): Promise<void>;
 }

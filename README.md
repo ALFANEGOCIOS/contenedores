@@ -54,6 +54,24 @@ El plan gratis (Hobby) de Vercel es solo para uso no comercial; con datos reales
 - «Deshacer» comprueba el estado que se veía al confirmar. Si otra persona lo cambió antes, no se deshace y se refresca la pantalla. Si ya corriste el esquema anterior, ejecuta `supabase/migracion-deshacer.sql`.
 - «Mi perfil» (barra lateral): cada persona cambia su nombre visible; el correo no se edita. Si ya corriste el esquema anterior, ejecuta `supabase/migracion-perfil.sql`. El historial muestra el nombre actual de cada persona.
 
+## Preventas
+
+Una venta se registra antes de confirmarla y se comprueba antes de enviar desde EE. UU.
+
+- Una persona crea la preventa y **otra distinta** la revisa. Quedan guardados quién la creó y quién la revisó.
+- Comprobaciones automáticas: **INHEM** (Catálogos → INHEM: productos registrados, 5 años de vigencia, propios o de la importadora) y **contenedores restantes** (Catálogos → Demandas).
+- Comprobaciones a mano: **deudas en la importadora** y **licencia sanitaria**. Si hay un problema se anota el motivo.
+- Con todo en orden aparece «Listo para enviar»: pide fecha de salida y fecha estimada de llegada, y la preventa pasa a Envíos (BL y números de contenedor se completan ahí si faltaban). La conversión descuenta la demanda del cliente.
+- Reserva de 5: si tras esta preventa quedarían 5 o menos, se muestra una alerta roja pero se puede enviar. Con 5 o menos restantes antes de la preventa, o si se piden más de los que restan, queda bloqueada hasta registrar una demanda nueva.
+- Un cliente o producto sin demanda registrada cuenta como 0 restantes.
+- Editar una preventa borra las revisiones manuales. Se puede cancelar con un motivo obligatorio.
+- Los envíos creados directamente con «Nuevo envío» no descuentan demanda; solo las preventas convertidas.
+- Base de datos: ejecuta `supabase/migracion-preventas.sql` (solo agrega, va en una transacción y no toca lo existente). Se puede aplicar antes de subir la nueva versión.
+- En la demo, «Cambiar de persona» alterna entre dos usuarios para probar la revisión.
+
+- Producto y marca son listas con «Otro…» al final (en envíos y preventas). Las marcas que salen son las ya usadas con ese producto en envíos y preventas; una marca nueva se escribe con «Otro…» y se registra al guardar. Si escriben una marca que existe pero se usó con otros productos, la app avisa sin bloquear. No requiere cambios en la base de datos.
+- En una preventa en revisión, las verificaciones se recalculan solas al editarla, al volver a la pestaña y cada 30 segundos; «Volver a comprobar» sigue disponible.
+
 ## Pendiente
 
 - Carga inicial desde el Excel «REPORTE LOGISTICA» (hace falta el archivo).

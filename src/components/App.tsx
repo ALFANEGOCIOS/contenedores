@@ -1,14 +1,15 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, ArrowDown, ArrowUp, Boxes, Download, LogOut, MoreHorizontal, Paperclip, Plus, Search, ShieldCheck, SlidersHorizontal, Tags, UserRound, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Boxes, ClipboardCheck, Download, LogOut, MoreHorizontal, Paperclip, Plus, Search, ShieldCheck, SlidersHorizontal, Tags, UserRound, X } from "lucide-react";
 import { exportarExcel } from "@/lib/excel";
-import { ESTADOS, SIN_FILTROS, TIPOS, agruparEnvios, diasHasta, fecha, filtrar, nombreEstado, ordenar, pasoEstado, type Columna, type Filtros } from "@/lib/reglas";
+import { ESTADOS, SIN_FILTROS, TIPOS, agruparEnvios, diasHasta, fecha, filtrar, nombreEstado, ordenar, paresDe, pasoEstado, type Columna, type Filtros, type ParProductoMarca } from "@/lib/reglas";
 import type { Catalogos, Contenedor, Documento, Envio, EnvioEntrada, Repositorio } from "@/lib/types";
 import Catalogos_ from "./Catalogos";
 import DetalleEnvio, { type Acciones } from "./DetalleEnvio";
 import DialogoListo from "./DialogoListo";
 import FormularioEnvio, { type Adjuntos } from "./FormularioEnvio";
 import Perfil from "./Perfil";
+import Preventas from "./Preventas";
 import Seguridad from "./Seguridad";
 import { Avance, Modal, Tipo } from "./ui";
 
@@ -31,11 +32,13 @@ type Confirmacion = { titulo: string; texto: string; boton: string; accion: () =
 export default function App({ repo }: { repo: Repositorio }) {
   const [todos, setTodos] = useState<Contenedor[] | null>(null);
   const [catalogos, setCatalogos] = useState<Catalogos>(VACIO);
+  const [pares, setPares] = useState<ParProductoMarca[]>([]);
   const [usuario, setUsuario] = useState("");
   const [correo, setCorreo] = useState("");
   const [perfil, setPerfil] = useState(false);
   const [docs, setDocs] = useState<Documento[]>([]);
-  const [vista, setVista] = useState<"activos" | "archivados" | "catalogos">("activos");
+  const [vista, setVista] = useState<"activos" | "archivados" | "catalogos" | "preventas">("activos");
+  const [miId, setMiId] = useState("");
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS);
   const [masFiltros, setMasFiltros] = useState(false);
   const [orden, setOrden] = useState<{ col: Columna; asc: boolean }>({ col: "eta", asc: true });
@@ -54,7 +57,11 @@ export default function App({ repo }: { repo: Repositorio }) {
   const avisarError = useCallback((t: string) => avisar(t, true), [avisar]);
 
   const cargar = useCallback(async () => {
-    const [lista, cat, archivos] = await Promise.all([repo.contenedores(), repo.catalogos(), repo.documentos()]);
+    const [lista, cat, archivos, preventas] = await Promise.all([
+      repo.contenedores(), repo.catalogos(), repo.documentos(),
+      repo.preventas().catch(() => []), // si aún no se aplicó la migración de preventas, el resto sigue funcionando
+    ]);
+    setPares(paresDe(lista, preventas));
     setDocs(archivos);
     setTodos(lista);
     setCatalogos(cat);
@@ -62,7 +69,7 @@ export default function App({ repo }: { repo: Repositorio }) {
   }, [repo]);
 
   useEffect(() => {
-    repo.usuario().then((u) => { setUsuario(u.nombre); setCorreo(u.correo); }).catch(() => {});
+    repo.usuario().then((u) => { setUsuario(u.nombre); setCorreo(u.correo); setMiId(u.id); }).catch(() => {});
     cargar().catch((e) => setErrorCarga(e.message));
     const volver = () => { if (document.visibilityState === "visible") cargar().catch(() => {}); };
     document.addEventListener("visibilitychange", volver);
@@ -85,7 +92,7 @@ export default function App({ repo }: { repo: Repositorio }) {
     return () => { window.removeEventListener("click", cerrar); window.removeEventListener("scroll", cerrar, true); window.removeEventListener("keydown", tecla); };
   }, [menu]);
 
-  const envios = useMemo(() => (vista === "catalogos" ? [] : agruparEnvios(todos ?? [], vista)), [todos, vista]);
+  const envios = useMemo(() => (vista === "catalogos" || vista === "preventas" ? [] : agruparEnvios(todos ?? [], vista)), [todos, vista]);
   const filtrados = useMemo(() => ordenar(filtrar(envios, filtros), orden.col, orden.asc), [envios, filtros, orden]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const paginaReal = Math.min(pagina, paginas - 1);
@@ -100,7 +107,7 @@ export default function App({ repo }: { repo: Repositorio }) {
   const contenedoresDe = (lista: Envio[]) => lista.flatMap((e) => e.contenedores);
 
   const filtro = (cambio: Partial<Filtros>) => { setFiltros((f) => ({ ...f, ...cambio })); setPagina(0); setMarcados(new Set()); };
-  const ir = (v: "activos" | "archivados" | "catalogos") => { setVista(v); setFiltros(SIN_FILTROS); setMarcados(new Set()); setPagina(0); };
+  const ir = (v: "activos" | "archivados" | "catalogos" | "preventas") => { setVista(v); setFiltros(SIN_FILTROS); setMarcados(new Set()); setPagina(0); };
 
   async function ejecutar(accion: () => Promise<void>, exito: string) {
     try {
@@ -195,10 +202,16 @@ export default function App({ repo }: { repo: Repositorio }) {
 
   const nav = (
     <nav aria-label="Secciones">
+      <button className={vista === "preventas" ? "activo" : ""} onClick={() => ir("preventas")}><ClipboardCheck size={20} /><span>Preventas</span></button>
       <button className={vista === "activos" ? "activo" : ""} onClick={() => ir("activos")}><Boxes size={20} /><span>Envíos</span></button>
       <button className={vista === "archivados" ? "activo" : ""} onClick={() => ir("archivados")}><Archive size={20} /><span>Archivados</span></button>
       <button className={vista === "catalogos" ? "activo" : ""} onClick={() => ir("catalogos")}><Tags size={20} /><span>Catálogos</span></button>
       <button onClick={() => setPerfil(true)}><UserRound size={20} /><span>Mi perfil</span></button>
+      {repo.cambiarPersonaDemo && (
+        <button onClick={() => repo.cambiarPersonaDemo!().then((n) => { setUsuario(n); setMiId(n); avisar(`Ahora eres «${n}». Sirve para probar que una persona crea y otra revisa.`); })}>
+          <UserRound size={20} /><span>Cambiar de persona</span>
+        </button>
+      )}
       <button onClick={() => setSeguridad(true)}><ShieldCheck size={20} /><span>Seguridad</span></button>
       <button className="salir" onClick={() => repo.salir().then(() => { if (repo.demo) { cargar(); avisar("Datos de ejemplo restablecidos."); } })}>
         <LogOut size={20} /><span>{repo.demo ? "Reiniciar demo" : "Salir"}</span>
@@ -207,7 +220,7 @@ export default function App({ repo }: { repo: Repositorio }) {
   );
 
   const menuE = menu && porId(menu.id);
-  const titulo = vista === "activos" ? "Envíos" : vista === "archivados" ? "Archivados" : "Catálogos";
+  const titulo = vista === "activos" ? "Envíos" : vista === "archivados" ? "Archivados" : vista === "preventas" ? "Preventas" : "Catálogos";
 
   return (
     <div className="marco">
@@ -221,7 +234,7 @@ export default function App({ repo }: { repo: Repositorio }) {
         <header className="cabecera">
           <h1>{titulo}</h1>
           {repo.demo && <span className="etiqueta-demo">Demostración</span>}
-          {vista !== "catalogos" && (
+          {vista !== "catalogos" && vista !== "preventas" && (
             <div>
               <button className="boton" onClick={exportar} disabled={!todos?.length}><Download size={17} /> <span>Exportar a Excel</span></button>
               <button className="boton principal" onClick={() => setFormulario({ envioId: null })} disabled={!todos}><Plus size={17} /> Nuevo envío</button>
@@ -229,7 +242,9 @@ export default function App({ repo }: { repo: Repositorio }) {
           )}
         </header>
 
-        {vista === "catalogos" ? (
+        {vista === "preventas" ? (
+          <Preventas repo={repo} catalogos={catalogos} contenedores={todos ?? []} miId={miId} onEnvioCreado={cargar} avisar={avisar} />
+        ) : vista === "catalogos" ? (
           <Catalogos_ catalogos={catalogos} repo={repo} onCambio={cargar} onError={avisarError} />
         ) : (<>
         <div className="ruta" role="group" aria-label="Filtrar por estado">
@@ -391,7 +406,7 @@ export default function App({ repo }: { repo: Repositorio }) {
           avisar(`${n} está listo para recoger.`);
         }} />
       )}
-      {formulario && <FormularioEnvio documentos={docs} envioId={formulario.envioId} contenedores={todos ?? []} catalogos={catalogos} onCerrar={() => setFormulario(null)} onGuardar={guardar} />}
+      {formulario && <FormularioEnvio documentos={docs} envioId={formulario.envioId} contenedores={todos ?? []} pares={pares} catalogos={catalogos} onCerrar={() => setFormulario(null)} onGuardar={guardar} />}
       {perfil && <Perfil repo={repo} nombre={usuario} correo={correo} onGuardado={(n) => { setUsuario(n); avisar("Nombre actualizado."); cargar().catch(() => {}); }} onCerrar={() => setPerfil(false)} />}
       {seguridad && <Seguridad demo={repo.demo} onCerrar={() => setSeguridad(false)} />}
       {confirmacion && (

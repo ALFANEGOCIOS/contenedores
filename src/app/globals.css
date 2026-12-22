@@ -327,3 +327,65 @@ fieldset.campo { border: 0; padding: 0; margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Preventas */
+:root { --ambar-f: #fdf0d5; }
+.preventas-barra { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+.preventas-barra .pestanas { flex-direction: row; padding: 0; border: 0; gap: 6px; }
+.preventas-barra .pestanas button { background: var(--panel); border: 1px solid var(--linea); gap: 10px; }
+.preventas-barra .pestanas button.activo { background: var(--tinta); border-color: var(--tinta); }
+.lista-preventas { list-style: none; margin: 0; padding: 0; }
+.lista-preventas li + li { border-top: 1px solid var(--linea); }
+.lista-preventas .abrir { display: grid; gap: 3px; width: 100%; padding: 14px 18px; text-align: left; }
+.lista-preventas .abrir:hover { background: var(--suave); }
+.lista-preventas .cliente { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 15px; }
+.lista-preventas .resumen { overflow-wrap: anywhere; }
+.lista-preventas .meta { color: var(--tenue); font-size: 12.5px; overflow-wrap: anywhere; }
+.chips { display: flex; gap: 6px; margin-top: 4px; }
+.mini { padding: 2px 9px; border-radius: 6px; background: var(--suave); border: 1px solid var(--linea); color: var(--tenue); font-size: 12px; font-weight: 650; }
+.mini.ok { background: var(--listo-f); border-color: transparent; color: var(--listo); }
+.mini.mal { background: var(--peligro-f); border-color: transparent; color: var(--peligro); }
+.estado-preventa { display: inline-block; margin: 0; padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 12.5px; background: var(--cuba-f); color: var(--cuba); }
+.estado-preventa.enviada { background: var(--listo-f); color: var(--listo); }
+.estado-preventa.cancelada { background: var(--peligro-f); color: var(--peligro); }
+.lineas-preventa { list-style: none; margin: 0; padding: 0; }
+.lineas-preventa li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linea); }
+.lineas-preventa small { color: var(--tenue); white-space: nowrap; }
+.checks { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.check { display: flex; gap: 11px; padding: 11px 12px; border-radius: var(--r); background: var(--suave); border: 1px solid var(--linea); }
+.check > div { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.check small { color: var(--tenue); }
+.check .marca { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--linea); color: var(--tenue); }
+.check.ok { background: var(--listo-f); border-color: transparent; }
+.check.ok .marca { background: var(--listo); color: #fff; }
+.check.mal { background: var(--peligro-f); border-color: transparent; }
+.check.mal .marca { background: var(--peligro); color: #fff; }
+.check.mal small, .check.alerta small { color: var(--peligro); font-weight: 600; }
+.check.alerta { background: var(--peligro-f); border-color: var(--peligro); }
+.check.alerta .marca { background: var(--peligro); color: #fff; }
+.check .nota-check { color: var(--tinta); font-style: italic; }
+.check .botones, .problema .botones { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.problema { display: grid; gap: 6px; margin-top: 4px; }
+.faltan { margin-top: 12px; padding: 11px 13px; border-radius: var(--r); background: var(--cuba-f); color: var(--cuba); }
+.faltan ul { margin: 6px 0 0; padding-left: 18px; }
+.aviso.info { background: var(--enviado-f); color: var(--enviado); }
+.aviso.exito { background: var(--listo-f); color: var(--listo); }
+.rejilla.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rejilla .entera { grid-column: 1 / -1; }
+.form-catalogo { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start; margin: 14px 0; max-width: 820px; }
+.form-catalogo .botones-form { display: flex; gap: 8px; align-items: end; align-self: end; }
+.form-catalogo fieldset { border: 0; padding: 0; margin: 0; }
+.vigente { display: block; color: var(--listo) !important; font-weight: 600 !important; }
+.vencido { display: block; color: var(--peligro) !important; font-weight: 600 !important; }
+.saldos { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; max-width: 680px; }
+.saldos li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 14px; padding: 11px 13px; border-radius: var(--r); background: var(--suave); border: 1px solid var(--linea); }
+.saldos li.bajo { background: var(--peligro-f); border-color: var(--peligro); }
+.saldos small { color: var(--tenue); }
+.saldos .cifra b { font-size: 22px; font-stretch: 118%; }
+.saldos .alerta-roja { flex-basis: 100%; color: var(--peligro); font-weight: 700; }
+@media (max-width: 720px) { .rejilla.dos { grid-template-columns: minmax(0, 1fr); } .preventas-barra .pestanas { overflow-x: auto; } }
+
+/* Producto y marca con lista y «Otro…» */
+.campo > label { display: flex; flex-direction: column; gap: 6px; }
+.campo > label + input { margin-top: 6px; }
+.campo > label > span { font-weight: 600; font-size: 13px; }

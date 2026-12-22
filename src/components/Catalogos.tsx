@@ -2,6 +2,10 @@
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import type { Catalogos as Cat, ItemCatalogo, Lista, Repositorio } from "@/lib/types";
+import CatalogoDemandas from "./CatalogoDemandas";
+import CatalogoInhem from "./CatalogoInhem";
+
+type Pestana = Lista | "inhem" | "demandas";
 
 const LISTAS: { lista: Lista; titulo: string; nuevo: string; ayuda?: string }[] = [
   { lista: "clientes", titulo: "Clientes", nuevo: "Nuevo cliente" },
@@ -16,7 +20,9 @@ const LISTAS: { lista: Lista; titulo: string; nuevo: string; ayuda?: string }[] 
 export default function Catalogos({ catalogos, repo, onCambio, onError }: {
   catalogos: Cat; repo: Repositorio; onCambio: () => Promise<void>; onError: (m: string) => void;
 }) {
-  const [actual, setActual] = useState<Lista>("clientes");
+  const [pestana, setPestana] = useState<Pestana>("clientes");
+  const actual: Lista = pestana === "inhem" || pestana === "demandas" ? "clientes" : pestana;
+  const setActual = (l: Lista) => setPestana(l);
   const [nombre, setNombre] = useState("");
   const [editando, setEditando] = useState<{ id: string; nombre: string } | null>(null);
   const def = LISTAS.find((l) => l.lista === actual)!;
@@ -59,13 +65,20 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
     <section className="catalogos tabla-caja">
       <div className="pestanas" role="tablist" aria-label="Listas">
         {LISTAS.map((l) => (
-          <button key={l.lista} role="tab" aria-selected={actual === l.lista} className={actual === l.lista ? "activo" : ""}
+          <button key={l.lista} role="tab" aria-selected={pestana === l.lista} className={pestana === l.lista ? "activo" : ""}
             onClick={() => { setActual(l.lista); setNombre(""); setEditando(null); }}>
             {l.titulo} <small>{catalogos[l.lista].filter((x) => x.activo).length}</small>
           </button>
         ))}
+        {(["inhem", "demandas"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={pestana === t} className={pestana === t ? "activo" : ""} onClick={() => { setPestana(t); setNombre(""); setEditando(null); }}>
+            {t === "inhem" ? "INHEM" : "Demandas"}
+          </button>
+        ))}
       </div>
-      <div className="contenido">
+      {pestana === "inhem" ? <CatalogoInhem repo={repo} catalogos={catalogos} onError={onError} onCambio={onCambio} />
+        : pestana === "demandas" ? <CatalogoDemandas repo={repo} catalogos={catalogos} onError={onError} onCambio={onCambio} />
+        : <div className="contenido">
         <form onSubmit={agregar} className="agregar">
           <label className="campo"><span>{def.nuevo}</span>
             <input value={nombre} autoComplete="off" onChange={(e) => setNombre(e.target.value)} />
@@ -75,7 +88,7 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
         {def.ayuda && <p className="tenue">{def.ayuda}</p>}
         {items.length === 0 ? <p className="tenue">Todavía no hay nada en esta lista.</p> : <ul className="lista-catalogo">{items.map(fila)}</ul>}
         <p className="tenue">Desactivar quita el nombre del autocompletar, pero los envíos que ya lo usan lo conservan.</p>
-      </div>
+      </div>}
     </section>
   );
 }

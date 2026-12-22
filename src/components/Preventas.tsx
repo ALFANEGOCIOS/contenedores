@@ -1,0 +1,99 @@
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
+import { fecha, nombreProducto } from "@/lib/reglas";
+import type { Catalogos, Contenedor, EstadoPreventa, Preventa, PreventaEntrada, Repositorio, Revision } from "@/lib/types";
+import FormularioPreventa from "./FormularioPreventa";
+import PreventaDetalle from "./PreventaDetalle";
+import { Tipo } from "./ui";
+
+const PESTANAS: { valor: EstadoPreventa; nombre: string; vacio: string }[] = [
+  { valor: "revision", nombre: "En revisión", vacio: "No hay preventas en revisión. Crea una con «Nueva preventa»." },
+  { valor: "enviada", nombre: "Enviadas", vacio: "Todavía no se ha enviado ninguna preventa." },
+  { valor: "cancelada", nombre: "Canceladas", vacio: "No hay preventas canceladas." },
+];
+
+const chip = (nombre: string, r: Revision) => (
+  <span className={`mini ${r.ok === true ? "ok" : r.ok === false ? "mal" : ""}`} title={r.ok === null ? "Pendiente" : r.ok ? "En orden" : "Con problema"}>{nombre}</span>
+);
+
+/** Pantalla de preventas: ventas registradas antes de confirmarse, que otra persona revisa antes de pasarlas a Envíos. */
+export default function Preventas({ repo, catalogos, contenedores, miId, onEnvioCreado, avisar }: {
+  repo: Repositorio; catalogos: Catalogos; contenedores: Contenedor[]; miId: string;
+  onEnvioCreado: () => Promise<void>; avisar: (m: string, error?: boolean) => void;
+}) {
+  const [lista, setLista] = useState<Preventa[] | null>(null);
+  const [error, setError] = useState("");
+  const [pestana, setPestana] = useState<EstadoPreventa>("revision");
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [formulario, setFormulario] = useState<{ preventa: Preventa | null } | null>(null);
+
+  const cargar = useCallback(async () => {
+    try { setLista(await repo.preventas()); setError(""); } catch (e) { setError((e as Error).message); }
+  }, [repo]);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  const visibles = useMemo(() => (lista ?? []).filter((p) => p.estado === pestana), [lista, pestana]);
+  const cuenta = (e: EstadoPreventa) => (lista ?? []).filter((p) => p.estado === e).length;
+  const actual = lista?.find((p) => p.id === abierta) ?? null;
+
+  async function guardar(e: PreventaEntrada) {
+    await repo.guardarPreventa(e);
+    setFormulario(null);
+    await cargar();
+    avisar(e.id ? "Preventa actualizada." : "Preventa creada. Otra persona debe revisarla.");
+  }
+
+  return (
+    <>
+      <div className="preventas-barra">
+        <div className="pestanas" role="tablist" aria-label="Estado de las preventas">
+          {PESTANAS.map((t) => (
+            <button key={t.valor} role="tab" aria-selected={pestana === t.valor} className={pestana === t.valor ? "activo" : ""} onClick={() => setPestana(t.valor)}>
+              {t.nombre} <small>{lista ? cuenta(t.valor) : "–"}</small>
+            </button>
+          ))}
+        </div>
+        <button className="boton principal" onClick={() => setFormulario({ preventa: null })} disabled={!lista}><Plus size={17} /> Nueva preventa</button>
+      </div>
+
+      <section className="tabla-caja">
+        {error ? (
+          <div className="vacio"><b>No se pudieron cargar las preventas</b><p>{error}</p><button className="boton" onClick={cargar}>Reintentar</button></div>
+        ) : !lista ? (
+          <div className="vacio"><p>Cargando preventas…</p></div>
+        ) : visibles.length === 0 ? (
+          <div className="vacio"><p>{PESTANAS.find((t) => t.valor === pestana)!.vacio}</p></div>
+        ) : (
+          <ul className="lista-preventas">
+            {visibles.map((p) => (
+              <li key={p.id}>
+                <button className="abrir" onClick={() => setAbierta(p.id)}>
+                  <span className="cliente"><b>{p.cliente}</b> <Tipo tipo={p.tipo} /></span>
+                  <span className="resumen">
+                    {p.contenedores.length} {p.contenedores.length === 1 ? "contenedor" : "contenedores"}: {[...new Set(p.contenedores.map((c) => nombreProducto(c)))].slice(0, 2).join(" · ")}
+                    {new Set(p.contenedores.map((c) => nombreProducto(c))).size > 2 ? "…" : ""}
+                  </span>
+                  <span className="meta">{p.bl ?? "Sin BL"} · {p.importadora} · creada por {p.creadoPor}, {fecha(p.creadoEn)}</span>
+                  {p.estado === "revision" && <span className="chips">{chip("Deudas", p.deudas)}{chip("Licencia", p.licencia)}</span>}
+                  {p.estado === "enviada" && <span className="meta">Revisada por {p.revisadoPor}. Salida {fecha(p.salida)}, ETA {fecha(p.eta)}</span>}
+                  {p.estado === "cancelada" && <span className="meta">Cancelada por {p.canceladaPor}: {p.motivo}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {actual && (
+        <PreventaDetalle key={actual.id} p={actual} repo={repo} miId={miId} onCambio={cargar} avisar={avisar}
+          onEditar={() => setFormulario({ preventa: actual })} onCerrar={() => setAbierta(null)}
+          onEnviada={async (bl) => { setAbierta(null); setPestana("enviada"); await Promise.all([cargar(), onEnvioCreado()]); avisar(`Preventa enviada. El BL ${bl} ya está en Envíos.`); }} />
+      )}
+      {formulario && (
+        <FormularioPreventa preventa={formulario.preventa} preventas={lista ?? []} contenedores={contenedores} catalogos={catalogos}
+          onCerrar={() => setFormulario(null)} onGuardar={guardar} />
+      )}
+    </>
+  );
+}

@@ -1,12 +1,16 @@
 // Contrato con la base de datos. Los nombres de aquí coinciden con supabase/esquema.sql.
 import { TIPOS_DOCUMENTO, extension, normalizarNumero } from "./reglas";
 import { clienteSupabase } from "./supabase";
-import type { Catalogos, Contenedor, Documento, Lista, Repositorio } from "./types";
+import type { Catalogos, Contenedor, Demanda, Documento, Inhem, Lista, Preventa, Repositorio, Revision, Saldo, VerificacionPreventa } from "./types";
 
 const BUCKET = "documentos"; // pre-cita y factura
 const ADJUNTOS = "adjuntos"; // documentos de respaldo
 const PAGINA = 1000; // tope por consulta de Supabase
 const LISTAS: Lista[] = ["clientes", "importadoras", "navieras", "nacionalizadoras", "productos", "marcas", "cortes"];
+
+const revision = (r: Record<string, unknown>, c: "deudas" | "licencia"): Revision => ({
+  ok: r[`${c}_ok`] as boolean | null, nota: (r[`${c}_nota`] as string) ?? "", por: (r[`${c}_por`] as string) ?? "", en: (r[`${c}_en`] as string) ?? null,
+});
 
 function fallo(error: { message: string; code?: string } | null): asserts error is null {
   if (!error) return;
@@ -37,7 +41,7 @@ export function repositorioSupabase(): Repositorio {
         await sb.auth.signOut();
         window.location.assign("/login?motivo=inactivo");
       }
-      return { nombre: perfil?.nombre ?? "", correo: data.user?.email ?? "" };
+      return { id, nombre: perfil?.nombre ?? "", correo: data.user?.email ?? "" };
     },
     async actualizarPerfil(nombre) {
       const { error } = await sb.rpc("actualizar_mi_perfil", { p_nombre: nombre });
@@ -158,6 +162,94 @@ export function repositorioSupabase(): Repositorio {
     },
     async productoLlevaCorte(id, valor) {
       const { error } = await sb.rpc("producto_lleva_corte", { p_id: Number(id), p_valor: valor });
+      fallo(error);
+    },
+    async preventas() {
+      const [{ data, error }, { data: lineas, error: e2 }] = await Promise.all([
+        sb.from("preventas_legibles").select("*").order("creado_en", { ascending: false }).limit(PAGINA),
+        sb.from("preventa_contenedores_legibles").select("*").limit(PAGINA * 5),
+      ]);
+      fallo(error);
+      fallo(e2);
+      return (data ?? []).map((r): Preventa => ({
+        id: r.id, tipo: r.tipo, bl: r.bl, naviera: r.naviera, importadora: r.importadora, nacionalizadora: r.nacionalizadora,
+        cliente: r.cliente, notas: r.notas ?? "", estado: r.estado, creadoPorId: r.creado_por_id, creadoPor: r.creado_por ?? "",
+        creadoEn: r.creado_en, deudas: revision(r, "deudas"), licencia: revision(r, "licencia"), revisadoPor: r.revisado_por,
+        revisadoEn: r.revisado_en, salida: r.salida, eta: r.eta, envioId: r.envio_id, motivo: r.motivo ?? "", canceladaPor: r.cancelada_por,
+        contenedores: (lineas ?? []).filter((l) => l.preventa_id === r.id)
+          .map((l) => ({ id: l.id, numero: l.numero, producto: l.producto, marca: l.marca, corte: l.corte }))
+          .sort((a, b) => (a.numero ?? "~").localeCompare(b.numero ?? "~") || a.producto.localeCompare(b.producto)),
+      }));
+    },
+    async guardarPreventa(e) {
+      const { error } = await sb.rpc("guardar_preventa", {
+        p: {
+          id: e.id, bl: e.bl.trim().toUpperCase(), tipo: e.tipo, naviera: e.naviera.trim(), importadora: e.importadora.trim(),
+          nacionalizadora: e.nacionalizadora.trim(), cliente: e.cliente.trim(), notas: e.notas.trim(),
+          contenedores: e.contenedores.map((c) => ({
+            id: c.id, numero: normalizarNumero(c.numero), producto: c.producto.trim(), marca: c.marca.trim(), corte: c.corte.trim(),
+          })),
+        },
+      });
+      fallo(error);
+    },
+    async revisarPreventa(id, rev, ok, nota) {
+      const { error } = await sb.rpc("revisar_preventa", { p_id: id, p_revision: rev, p_ok: ok, p_nota: nota });
+      fallo(error);
+    },
+    async cancelarPreventa(id, motivo) {
+      const { error } = await sb.rpc("cancelar_preventa", { p_id: id, p_motivo: motivo });
+      fallo(error);
+    },
+    async convertirPreventa(id, d) {
+      const { error } = await sb.rpc("convertir_preventa", {
+        p_id: id, p_salida: d.salida, p_eta: d.eta, p_bl: d.bl.trim().toUpperCase(),
+        p_numeros: Object.fromEntries(Object.entries(d.numeros).map(([k, v]) => [k, normalizarNumero(v)])),
+      });
+      fallo(error);
+    },
+    async verificarPreventa(id) {
+      const { data, error } = await sb.rpc("verificar_preventa", { p_id: id });
+      fallo(error);
+      return data as VerificacionPreventa;
+    },
+    async inhem() {
+      const { data, error } = await sb.from("inhem_legibles").select("*").order("producto").limit(PAGINA);
+      fallo(error);
+      return (data ?? []).map((r): Inhem => ({
+        id: String(r.id), producto: r.producto, marca: r.marca, titular: r.titular, importadora: r.importadora, numero: r.numero ?? "",
+        registradoEn: r.registrado_en, venceEn: r.vence_en, activo: r.activo,
+      }));
+    },
+    async guardarInhem(e) {
+      const { error } = await sb.rpc("guardar_inhem", {
+        p: { id: e.id, producto: e.producto.trim(), marca: e.marca.trim(), titular: e.titular, importadora: e.importadora.trim(), numero: e.numero.trim(), registrado_en: e.registradoEn },
+      });
+      fallo(error);
+    },
+    async activarInhem(id, activo) {
+      const { error } = await sb.rpc("activar_inhem", { p_id: Number(id), p_activo: activo });
+      fallo(error);
+    },
+    async demandas() {
+      const { data, error } = await sb.from("demandas_legibles").select("*").order("creado_en", { ascending: false }).limit(PAGINA);
+      fallo(error);
+      return (data ?? []).map((r): Demanda => ({
+        id: String(r.id), cliente: r.cliente, producto: r.producto, cantidad: r.cantidad, nota: r.nota ?? "", activo: r.activo,
+        creadoPor: r.creado_por ?? "", creadoEn: r.creado_en,
+      }));
+    },
+    async saldos() {
+      const { data, error } = await sb.from("saldo_demandas").select("*").order("cliente").limit(PAGINA);
+      fallo(error);
+      return (data ?? []).map((r): Saldo => ({ cliente: r.cliente, producto: r.producto, total: r.total, consumido: r.consumido, restante: r.restante }));
+    },
+    async agregarDemanda(cliente, producto, cantidad, nota) {
+      const { error } = await sb.rpc("agregar_demanda", { p_cliente: cliente.trim(), p_producto: producto.trim(), p_cantidad: cantidad, p_nota: nota });
+      fallo(error);
+    },
+    async activarDemanda(id, activo) {
+      const { error } = await sb.rpc("activar_demanda", { p_id: Number(id), p_activo: activo });
       fallo(error);
     },
     async salir() {

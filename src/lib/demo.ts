@@ -1,6 +1,6 @@
 // Modo demostración: datos de ejemplo guardados en este navegador. No toca Supabase.
-import { normalizarNumero, pareceDePollo, sinTildes } from "./reglas";
-import type { CambioEstado, Catalogos, Contenedor, Documento, Estado, ItemCatalogo, Lista, Repositorio, Tipo } from "./types";
+import { hoyIso, normalizarNumero, pareceDePollo, sinTildes, venceInhem, verificarLocal } from "./reglas";
+import type { CambioEstado, Catalogos, Contenedor, Demanda, Documento, Estado, Inhem, ItemCatalogo, Lista, Preventa, Repositorio, Saldo, Tipo } from "./types";
 
 let YO = "Usuario demo";
 const archivos = new Map<string, string>();
@@ -10,7 +10,12 @@ const iso = (dias: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-interface Datos { c: Contenedor[]; h: Record<string, CambioEstado[]>; d: Documento[]; cat: Catalogos }
+interface Consumo { cliente: string; producto: string; cantidad: number; preventaId: string }
+interface Datos {
+  c: Contenedor[]; h: Record<string, CambioEstado[]>; d: Documento[]; cat: Catalogos;
+  p: Preventa[]; inh: Inhem[]; dem: Demanda[]; cons: Consumo[];
+}
+const SIN_REVISAR = { ok: null, nota: "", por: "", en: null };
 
 function semilla(): Datos {
   // Las dos primeras filas del Excel «REPORTE LOGISTICA» comparten BL; la tercera tiene el suyo.
@@ -43,8 +48,25 @@ function semilla(): Datos {
     }));
   const lista = (v: string[], extra?: (n: string) => Partial<ItemCatalogo>): ItemCatalogo[] =>
     v.map((nombre, i) => ({ id: `${nombre}-${i}`, nombre, activo: true, ...extra?.(nombre) }));
+  const ahora = new Date().toISOString();
+  const inhem = (producto: string, marca: string | null, titular: "propio" | "importadora", importadora: string | null, registradoEn: string): Inhem =>
+    ({ id: crypto.randomUUID(), producto, marca, titular, importadora, numero: "", registradoEn, venceEn: venceInhem(registradoEn), activo: true });
+  const demanda = (cliente: string, producto: string, cantidad: number, nota: string): Demanda =>
+    ({ id: crypto.randomUUID(), cliente, producto, cantidad, nota, activo: true, creadoPor: "Ana (ejemplo)", creadoEn: ahora });
+  // Ejemplos para ver cada caso: INHEM propio vigente (pollo), de la importadora (aceite) y vencido (soda); demanda amplia, justa y casi agotada.
+  const preventaEjemplo: Preventa = {
+    id: "pv-ejemplo", tipo: "consignacion", bl: null, naviera: "CMA CGM", importadora: "ALIMPORT", nacionalizadora: "SLEO", cliente: "LA PALMA",
+    notas: "Salida prevista la próxima semana.", estado: "revision", creadoPorId: "Ana (ejemplo)", creadoPor: "Ana (ejemplo)", creadoEn: ahora,
+    deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null,
+    contenedores: [
+      { id: "pvc-1", numero: null, producto: "Pollo", marca: "Marca de ejemplo", corte: "Cuartos" },
+      { id: "pvc-2", numero: null, producto: "Pollo", marca: "Marca de ejemplo", corte: "Muslos" },
+    ],
+  };
   return {
-    c, h, d: [],
+    c, h, d: [], p: [preventaEjemplo], cons: [],
+    inh: [inhem("Pollo", null, "propio", null, "2024-03-10"), inhem("Aceite vegetal", null, "importadora", "MERCOTEX", "2023-09-01"), inhem("SODA RITZ", null, "propio", null, "2020-05-01")],
+    dem: [demanda("LA PALMA", "Pollo", 12, "Orden de compra de diciembre"), demanda("BRISAMAR", "Aceite vegetal", 6, ""), demanda("LORKIN", "SODA RITZ", 20, "")],
     cat: {
       clientes: lista(nombres("cliente")), importadoras: lista(nombres("importadora")), navieras: lista(nombres("naviera")),
       nacionalizadoras: lista(nombres("nacionalizadora")), marcas: lista(nombres("marca")),
@@ -54,7 +76,7 @@ function semilla(): Datos {
   };
 }
 
-const CLAVE = "contenedores-demo-v3";
+const CLAVE = "contenedores-demo-v5";
 
 export function repositorioDemo(): Repositorio {
   let datos: Datos | null = null;
@@ -89,9 +111,33 @@ export function repositorioDemo(): Repositorio {
     return v;
   };
 
-  return {
+  const nuevaDemo = (cat: Lista, nombre: string) => asegurar(cat, nombre);
+  const saldos = (): Saldo[] => {
+    const d = leer();
+    const claves = new Map<string, { cliente: string; producto: string }>();
+    [...d.dem, ...d.cons].forEach((x) => claves.set(`${sinTildes(x.cliente)}|${sinTildes(x.producto)}`, { cliente: x.cliente, producto: x.producto }));
+    return [...claves.entries()].map(([k, v]) => {
+      const total = d.dem.filter((x) => x.activo && `${sinTildes(x.cliente)}|${sinTildes(x.producto)}` === k).reduce((n, x) => n + x.cantidad, 0);
+      const consumido = d.cons.filter((x) => `${sinTildes(x.cliente)}|${sinTildes(x.producto)}` === k).reduce((n, x) => n + x.cantidad, 0);
+      return { ...v, total, consumido, restante: total - consumido };
+    });
+  };
+  const preventa = (id: string) => {
+    const p = leer().p.find((x) => x.id === id);
+    if (!p) throw new Error("La preventa no existe");
+    return p;
+  };
+  const enRevision = (id: string) => {
+    const p = preventa(id);
+    if (p.estado !== "revision") throw new Error("Esta preventa ya no está en revisión");
+    return p;
+  };
+  const rev = (ok: boolean | null, nota: string) => ({ ok, nota: nota.trim(), por: ok === null ? "" : YO, en: ok === null ? null : new Date().toISOString() });
+
+  const repo: Repositorio = {
     demo: true,
-    async usuario() { return { nombre: YO, correo: "demo@ejemplo.com" }; },
+    async usuario() { return { id: YO, nombre: YO, correo: "demo@ejemplo.com" }; },
+    async cambiarPersonaDemo() { YO = YO === "Usuario demo" ? "Compañero demo" : "Usuario demo"; return YO; },
     async actualizarPerfil(nombre) { YO = nombre.replace(/\s+/g, " ").trim(); },
     async contenedores() { return leer().c.map((c) => ({ ...c })); },
     async catalogos() { return JSON.parse(JSON.stringify(leer().cat)); },
@@ -220,6 +266,96 @@ export function repositorioDemo(): Repositorio {
       if (item) item.llevaCorte = valor;
       persistir();
     },
+    async preventas() { return JSON.parse(JSON.stringify(leer().p)); },
+    async guardarPreventa(e) {
+      const d = leer();
+      let p = e.id ? preventa(e.id) : null;
+      if (p && p.estado !== "revision") throw new Error("Esta preventa ya no se puede editar");
+      if (e.contenedores.length === 0) throw new Error("Agrega al menos un contenedor");
+      const campos = {
+        tipo: e.tipo as Tipo, bl: e.bl.trim().toUpperCase() || null, naviera: nuevaDemo("navieras", e.naviera),
+        importadora: nuevaDemo("importadoras", e.importadora), nacionalizadora: nuevaDemo("nacionalizadoras", e.nacionalizadora),
+        cliente: nuevaDemo("clientes", e.cliente), notas: e.notas.trim(),
+        contenedores: e.contenedores.map((x) => {
+          const producto = asegurar("productos", x.producto);
+          const lleva = d.cat.productos.find((q) => q.nombre === producto)?.llevaCorte;
+          if (lleva && !x.corte.trim()) throw new Error("Falta el corte del pollo");
+          return { id: x.id ?? crypto.randomUUID(), numero: normalizarNumero(x.numero) || null, producto, marca: asegurar("marcas", x.marca), corte: lleva ? asegurar("cortes", x.corte) : null };
+        }),
+      };
+      if (p) Object.assign(p, campos, { deudas: SIN_REVISAR, licencia: SIN_REVISAR });
+      else {
+        p = { id: crypto.randomUUID(), ...campos, estado: "revision", creadoPorId: YO, creadoPor: YO, creadoEn: new Date().toISOString(),
+          deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null };
+        d.p.unshift(p);
+      }
+      persistir();
+    },
+    async revisarPreventa(id, revision, ok, nota) {
+      const p = enRevision(id);
+      if (p.creadoPorId === YO) throw new Error("Quien creó la preventa no puede revisarla. Pídele a otra persona que lo haga.");
+      if (ok === false && !nota.trim()) throw new Error("Explica brevemente cuál es el problema");
+      p[revision] = rev(ok, nota);
+      persistir();
+    },
+    async cancelarPreventa(id, motivo) {
+      const p = enRevision(id);
+      if (!motivo.trim()) throw new Error("Escribe el motivo");
+      Object.assign(p, { estado: "cancelada", motivo: motivo.trim(), canceladaPor: YO });
+      persistir();
+    },
+    async verificarPreventa(id) { const d = leer(); return verificarLocal(preventa(id), d.inh, saldos()); },
+    async convertirPreventa(id, x) {
+      const d = leer();
+      const p = enRevision(id);
+      if (p.creadoPorId === YO) throw new Error("Quien creó la preventa no puede darla por lista. Debe hacerlo otra persona.");
+      if (p.deudas.ok !== true || p.licencia.ok !== true) throw new Error("Faltan revisiones por dejar en orden (deudas y licencia sanitaria)");
+      if (!x.salida || !x.eta) throw new Error("Indica la fecha de salida y la ETA a Cuba");
+      if (x.eta < x.salida) throw new Error("La ETA no puede ser anterior a la fecha de salida");
+      const numeros = p.contenedores.map((c) => normalizarNumero(x.numeros[c.id] ?? "") || c.numero);
+      if (numeros.some((n) => !n)) throw new Error("Faltan números de contenedor");
+      const bl = x.bl.trim().toUpperCase() || p.bl;
+      if (!bl) throw new Error("Falta el número de BL");
+      const v = verificarLocal({ ...p, contenedores: p.contenedores }, d.inh, saldos());
+      if (v.inhem.some((i) => !i.ok)) throw new Error("Hay productos sin INHEM vigente");
+      if (v.saldo.some((s) => s.estado === "bloqueado")) throw new Error("El cliente no tiene contenedores suficientes en su demanda. Registra una demanda nueva");
+      await repo.guardarEnvio({
+        id: null, bl, tipo: p.tipo, naviera: p.naviera, importadora: p.importadora, nacionalizadora: p.nacionalizadora, cliente: p.cliente,
+        eta: x.eta, entregaDocumentos: null, notas: p.notas,
+        contenedores: p.contenedores.map((c, i) => ({ id: null, numero: numeros[i]!, producto: c.producto, marca: c.marca, corte: c.corte ?? "" })),
+      });
+      const envioId = d.c.find((c) => c.bl === bl)!.envioId;
+      v.saldo.forEach((s) => d.cons.push({ cliente: p.cliente, producto: s.producto, cantidad: s.solicitados, preventaId: id }));
+      Object.assign(p, { estado: "enviada", bl, salida: x.salida, eta: x.eta, envioId, revisadoPor: YO, revisadoEn: new Date().toISOString() });
+      p.contenedores.forEach((c, i) => (c.numero = numeros[i]));
+      persistir();
+    },
+    async inhem() { return leer().inh.map((r) => ({ ...r })); },
+    async guardarInhem(e) {
+      const d = leer();
+      if (!e.registradoEn) throw new Error("Indica la fecha de registro");
+      if (e.titular === "importadora" && !e.importadora.trim()) throw new Error("Falta un dato del envío");
+      const campos = {
+        producto: asegurar("productos", e.producto), marca: e.marca.trim() ? asegurar("marcas", e.marca) : null, titular: e.titular,
+        importadora: e.titular === "importadora" ? asegurar("importadoras", e.importadora) : null, numero: e.numero.trim(),
+        registradoEn: e.registradoEn, venceEn: venceInhem(e.registradoEn),
+      };
+      const previo = e.id ? d.inh.find((r) => r.id === e.id) : null;
+      if (e.id && !previo) throw new Error("El registro no existe");
+      if (previo) Object.assign(previo, campos);
+      else d.inh.push({ id: crypto.randomUUID(), activo: true, ...campos });
+      persistir();
+    },
+    async activarInhem(id, activo) { const r = leer().inh.find((x) => x.id === id); if (r) r.activo = activo; persistir(); },
+    async demandas() { return leer().dem.map((x) => ({ ...x })).reverse(); },
+    async saldos() { return saldos(); },
+    async agregarDemanda(cliente, producto, cantidad, nota) {
+      if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 10000) throw new Error("La cantidad debe estar entre 1 y 10000");
+      leer().dem.push({ id: crypto.randomUUID(), cliente: asegurar("clientes", cliente), producto: asegurar("productos", producto), cantidad, nota: nota.trim(), activo: true, creadoPor: YO, creadoEn: new Date().toISOString() });
+      persistir();
+    },
+    async activarDemanda(id, activo) { const x = leer().dem.find((q) => q.id === id); if (x) x.activo = activo; persistir(); },
     async salir() { datos = null; try { localStorage.removeItem(CLAVE); } catch { /* nada */ } },
   };
+  return repo;
 }

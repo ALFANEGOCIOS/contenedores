@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { TIPOS, digitoCorrecto, erroresEnvio, formatoValido, llevaCorte, normalizarNumero, sinTildes } from "@/lib/reglas";
+import { TIPOS, digitoCorrecto, erroresEnvio, formatoValido, llevaCorte, marcasDe, normalizarNumero, productosDeMarca, sinTildes, type ParProductoMarca } from "@/lib/reglas";
 import type { Catalogos, Contenedor, Documento, EnvioEntrada, ItemCatalogo, Lista } from "@/lib/types";
 import { Adjuntar, Pendientes } from "./Documentos";
 import { Modal } from "./ui";
+import SelectConOtro from "./SelectConOtro";
 
 /** Archivos elegidos en el formulario; los de contenedor van por número. */
 export interface Adjuntos { envio: File[]; porNumero: [string, File[]][] }
@@ -14,8 +15,8 @@ const fila = (producto = "", marca = "") => ({ clave: `n${++serie}`, id: null as
 const activos = (v: ItemCatalogo[]) => v.filter((x) => x.activo);
 const existente = (v: ItemCatalogo[], nombre: string) => v.find((x) => sinTildes(x.nombre) === sinTildes(nombre.trim()))?.nombre;
 
-export default function FormularioEnvio({ envioId, contenedores, documentos, catalogos, onCerrar, onGuardar }: {
-  envioId: string | null; contenedores: Contenedor[]; documentos: Documento[]; catalogos: Catalogos;
+export default function FormularioEnvio({ envioId, contenedores, pares, documentos, catalogos, onCerrar, onGuardar }: {
+  envioId: string | null; contenedores: Contenedor[]; pares: ParProductoMarca[]; documentos: Documento[]; catalogos: Catalogos;
   onCerrar: () => void; onGuardar: (e: EnvioEntrada, a: Adjuntos) => Promise<void>;
 }) {
   const [inicial] = useState(() => {
@@ -50,6 +51,21 @@ export default function FormularioEnvio({ envioId, contenedores, documentos, cat
   const poner = (campo: keyof typeof datos, v: string) => setDatos((d) => ({ ...d, [campo]: v }));
   const ponerFila = (clave: string, campo: "numero" | "producto" | "marca" | "corte", v: string) =>
     setFilas((f) => f.map((x) => (x.clave === clave ? { ...x, [campo]: v } : x)));
+
+  const cambiarProducto = (clave: string, producto: string) =>
+    setFilas((f) => f.map((x) => {
+      if (x.clave !== clave) return x;
+      const validas = marcasDe(producto, pares, activos(catalogos.marcas).map((m) => m.nombre));
+      return { ...x, producto, marca: validas.includes(x.marca) ? x.marca : "" };
+    }));
+  // Una marca escrita a mano que ya existe, pero con otros productos, se avisa (no se bloquea).
+  const avisoMarca = (producto: string, marca: string) => {
+    const m = existente(catalogos.marcas, marca);
+    if (!m || !producto.trim()) return undefined;
+    if (marcasDe(producto, pares, [m]).length) return undefined;
+    const otros = productosDeMarca(m, pares);
+    return otros.length ? `«${m}» se ha usado con ${otros.join(", ")}, no con ${producto.trim()}. Revísala; si es correcta, se registrará también para este producto.` : undefined;
+  };
 
   async function guardar(ev: React.FormEvent) {
     ev.preventDefault();
@@ -101,7 +117,7 @@ export default function FormularioEnvio({ envioId, contenedores, documentos, cat
       )
     }>
       <form id="envio" onSubmit={guardar} onChange={() => errores.length && setErrores([])} noValidate>
-        {(["clientes", "importadoras", "navieras", "nacionalizadoras", "productos", "marcas"] as Lista[]).map((l) => (
+        {(["clientes", "importadoras", "navieras", "nacionalizadoras"] as Lista[]).map((l) => (
           <datalist key={l} id={`dl-${l}`}>{activos(catalogos[l]).map((x) => <option key={x.id} value={x.nombre} />)}</datalist>
         ))}
         <div className="rejilla">
@@ -147,18 +163,18 @@ export default function FormularioEnvio({ envioId, contenedores, documentos, cat
                   onChange={(e) => ponerFila(f.clave, "numero", e.target.value.toUpperCase())} onBlur={() => ponerFila(f.clave, "numero", n)} />
                 {formatoValido(n) && !digitoCorrecto(n) && <small className="texto-aviso">El dígito de control no cuadra. Revísalo; puedes guardar igual.</small>}
               </label>
-              <label className="campo">
-                <span>Producto</span>
-                <input list="dl-productos" aria-label={`Producto del contenedor ${i + 1}`} value={f.producto} autoComplete="off"
-                  onChange={(e) => ponerFila(f.clave, "producto", e.target.value)}
-                  onBlur={() => ponerFila(f.clave, "producto", existente(catalogos.productos, f.producto) ?? f.producto.trim())} />
-              </label>
-              <label className="campo">
-                <span>Marca</span>
-                <input list="dl-marcas" aria-label={`Marca del contenedor ${i + 1}`} value={f.marca} autoComplete="off"
-                  onChange={(e) => ponerFila(f.clave, "marca", e.target.value)}
-                  onBlur={() => ponerFila(f.clave, "marca", existente(catalogos.marcas, f.marca) ?? f.marca.trim())} />
-              </label>
+              <SelectConOtro etiqueta="Producto" aria={`Producto del contenedor ${i + 1}`} valor={f.producto}
+                opciones={activos(catalogos.productos).map((x) => x.nombre)} placeholder="Elige el producto"
+                normalizar={(v) => existente(catalogos.productos, v) ?? v.trim()} existe={(v) => !!existente(catalogos.productos, v)}
+                nuevo="Producto nuevo: se agregará a la lista."
+                onCambio={(v) => cambiarProducto(f.clave, v)} />
+              <SelectConOtro key={`m-${f.clave}-${sinTildes(f.producto)}`} etiqueta="Marca" aria={`Marca del contenedor ${i + 1}`} valor={f.marca}
+                opciones={marcasDe(f.producto, pares, activos(catalogos.marcas).map((x) => x.nombre))}
+                deshabilitado={f.producto.trim() === ""} placeholder={f.producto.trim() ? "Elige la marca" : "Elige primero el producto"}
+                normalizar={(v) => existente(catalogos.marcas, v) ?? v.trim()} existe={(v) => !!existente(catalogos.marcas, v)}
+                nuevo="Marca nueva: se agregará a la lista."
+                ayuda={avisoMarca(f.producto, f.marca)}
+                onCambio={(v) => ponerFila(f.clave, "marca", v)} />
               {pideCorte ? (
                 <label className="campo">
                   <span>Corte de pollo</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { repositorioDemo } from "../src/lib/demo";
-import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar, validarNombre } from "../src/lib/reglas";
+import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar, validarNombre, estadoSaldo, venceInhem, inhemVigente, verificarLocal, pendientesPreventa } from "../src/lib/reglas";
 
 describe("número de contenedor", () => {
   it("normaliza mayúsculas y espacios", () => expect(normalizarNumero(" smlu463176 3 ")).toBe("SMLU4631763"));
@@ -150,4 +150,73 @@ describe("validarNombre", () => {
     expect(validarNombre("A").error).toBeTruthy();
     expect(validarNombre("x".repeat(61)).error).toBeTruthy();
   });
+});
+
+describe("saldo de demanda", () => {
+  it("bloquea con 5 o menos o si piden más de los que restan", () => {
+    expect(estadoSaldo(5, 1)).toBe("bloqueado");
+    expect(estadoSaldo(0, 1)).toBe("bloqueado");
+    expect(estadoSaldo(8, 9)).toBe("bloqueado");
+  });
+  it("avisa en rojo si tras el envío quedan 5 o menos, y deja pasar", () => {
+    expect(estadoSaldo(6, 1)).toBe("alerta");
+    expect(estadoSaldo(8, 3)).toBe("alerta");
+  });
+  it("sin problema cuando sobra reserva", () => {
+    expect(estadoSaldo(7, 1)).toBe("ok");
+    expect(estadoSaldo(20, 2)).toBe("ok");
+  });
+});
+
+describe("INHEM", () => {
+  it("dura 5 años", () => {
+    expect(venceInhem("2024-03-10")).toBe("2029-03-10");
+    expect(venceInhem("2024-02-29")).toBe("2029-02-28");
+  });
+  it("vigente hasta el día del vencimiento y solo si está activo", () => {
+    expect(inhemVigente({ activo: true, registradoEn: "2021-06-01" }, "2026-06-01")).toBe(true);
+    expect(inhemVigente({ activo: true, registradoEn: "2021-06-01" }, "2026-06-02")).toBe(false);
+    expect(inhemVigente({ activo: false, registradoEn: "2025-06-01" }, "2026-06-02")).toBe(false);
+  });
+});
+
+describe("verificar preventa", () => {
+  const reg = (o: object) => ({ id: "1", producto: "Pollo", marca: null, titular: "propio" as const, importadora: null, numero: "", registradoEn: "2025-01-01", venceEn: "", activo: true, ...o });
+  const p = { importadora: "ALIMPORT", cliente: "LA PALMA", contenedores: [{ producto: "Pollo", marca: "X" }, { producto: "pollo", marca: "x" }] };
+  const saldo = (restante: number) => [{ cliente: "la palma", producto: "POLLO", total: 20, consumido: 20 - restante, restante }];
+  it("INHEM propio sin marca sirve para cualquier marca", () => {
+    expect(verificarLocal(p, [reg({})], saldo(20), "2026-12-01").inhem).toEqual([{ producto: "Pollo", marca: "X", ok: true }]);
+  });
+  it("el de otra importadora no sirve, el de la misma sí", () => {
+    expect(verificarLocal(p, [reg({ titular: "importadora", importadora: "MERCOTEX" })], saldo(20), "2026-12-01").inhem[0].ok).toBe(false);
+    expect(verificarLocal(p, [reg({ titular: "importadora", importadora: "alimport" })], saldo(20), "2026-12-01").inhem[0].ok).toBe(true);
+  });
+  it("cuenta los contenedores por producto y sin demanda queda bloqueado", () => {
+    expect(verificarLocal(p, [], saldo(20), "2026-12-01").saldo).toEqual([{ producto: "Pollo", solicitados: 2, restante: 20, estado: "ok" }]);
+    expect(verificarLocal(p, [], [], "2026-12-01").saldo[0].estado).toBe("bloqueado");
+  });
+  it("pendientes: quien la creó no la da por lista y faltan revisiones", () => {
+    const base = { creadoPorId: "ana", deudas: { ok: true }, licencia: { ok: null } } as never;
+    const v = verificarLocal(p, [reg({})], saldo(20), "2026-12-01");
+    expect(pendientesPreventa(base, v, "ana")).toHaveLength(2);
+    expect(pendientesPreventa(base, v, "luis")).toHaveLength(1);
+    expect(pendientesPreventa({ ...(base as object), licencia: { ok: true } } as never, v, "luis")).toHaveLength(0);
+  });
+});
+
+import { marcasDe as _marcasDe, paresDe as _paresDe, productosDeMarca as _productosDeMarca } from "../src/lib/reglas";
+describe("producto y marca", () => {
+  const pares = _paresDe(
+    [{ producto: "Pollo", marca: "Mi Marca" }, { producto: "pollo", marca: "mi marca" }, { producto: "SODA RITZ", marca: "Ritz" }, { producto: "Pollo", marca: "Otra" }],
+    [{ contenedores: [{ producto: "Aceite vegetal", marca: "Sol" }, { producto: "Pollo", marca: "" }] }],
+  );
+  it("quita repetidos y vacíos", () => expect(pares).toHaveLength(4));
+  it("solo ofrece las marcas del producto, con el nombre del catálogo", () => {
+    expect(_marcasDe("POLLO", pares, ["Mi Marca", "Otra", "Ritz", "Sol"])).toEqual(["Mi Marca", "Otra"]);
+  });
+  it("no ofrece marcas desactivadas ni sin producto", () => {
+    expect(_marcasDe("Pollo", pares, ["Otra"])).toEqual(["Otra"]);
+    expect(_marcasDe("", pares, ["Otra"])).toEqual([]);
+  });
+  it("dice con qué productos se usó una marca", () => expect(_productosDeMarca("ritz", pares)).toEqual(["SODA RITZ"]));
 });

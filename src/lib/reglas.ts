@@ -1,4 +1,4 @@
-import type { Catalogos, Contenedor, Envio, EnvioEntrada, Estado, ItemCatalogo, Tipo } from "./types";
+import type { Catalogos, Contenedor, Envio, EnvioEntrada, Estado, EstadoSaldo, Inhem, ItemCatalogo, Preventa, PreventaEntrada, Saldo, Tipo, VerificacionPreventa } from "./types";
 
 export const ESTADOS: { valor: Estado; nombre: string }[] = [
   { valor: "enviado", nombre: "Enviado" },
@@ -183,4 +183,127 @@ export function validarNombre(valor: string): { nombre: string; error?: string }
   const nombre = valor.replace(/\s+/g, " ").trim();
   if (nombre.length < 2 || nombre.length > 60) return { nombre, error: "El nombre debe tener entre 2 y 60 letras." };
   return { nombre };
+}
+
+// ---------- Preventas ----------
+
+/** Con esta reserva o menos no se puede enviar más a un cliente hasta que tenga una demanda nueva. */
+export const RESERVA = 5;
+
+/** bloqueado: restan RESERVA o menos, o menos de los que pide la preventa. alerta: tras este envío quedarán RESERVA o menos. */
+export function estadoSaldo(restante: number, solicitados: number): EstadoSaldo {
+  if (restante <= RESERVA || restante < solicitados) return "bloqueado";
+  return restante - solicitados <= RESERVA ? "alerta" : "ok";
+}
+
+export function hoyIso(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** El INHEM de un producto dura 5 años. Un 29 de febrero vence el 28, igual que en la base de datos. */
+export function venceInhem(registrado: string): string {
+  const [a, m, d] = registrado.split("-").map(Number);
+  return `${a + 5}-${String(m).padStart(2, "0")}-${String(m === 2 && d === 29 ? 28 : d).padStart(2, "0")}`;
+}
+export const inhemVigente = (r: Pick<Inhem, "activo" | "registradoEn">, hoy = hoyIso()) => r.activo && venceInhem(r.registradoEn) >= hoy;
+
+/** Misma comprobación que hace la base de datos: INHEM vigente por producto y saldo de demanda del cliente. */
+export function verificarLocal(
+  p: { importadora: string; cliente: string; contenedores: { producto: string; marca: string }[] },
+  inhem: Inhem[], saldos: Saldo[], hoy = hoyIso(),
+): VerificacionPreventa {
+  const igual = (a: string | null, b: string) => a !== null && sinTildes(a.trim()) === sinTildes(b.trim());
+  const pares = new Map<string, { producto: string; marca: string }>();
+  p.contenedores.forEach((c) => { const k = `${sinTildes(c.producto)}|${sinTildes(c.marca)}`; if (!pares.has(k)) pares.set(k, { producto: c.producto, marca: c.marca }); });
+  const cuenta = new Map<string, { producto: string; n: number }>();
+  p.contenedores.forEach((c) => {
+    const k = sinTildes(c.producto);
+    cuenta.set(k, { producto: cuenta.get(k)?.producto ?? c.producto, n: (cuenta.get(k)?.n ?? 0) + 1 });
+  });
+  return {
+    inhem: [...pares.values()].sort((a, b) => a.producto.localeCompare(b.producto) || a.marca.localeCompare(b.marca)).map((x) => ({
+      ...x,
+      ok: inhem.some((r) => inhemVigente(r, hoy) && igual(r.producto, x.producto) && (r.marca === null || igual(r.marca, x.marca)) &&
+        (r.titular === "propio" || igual(r.importadora, p.importadora))),
+    })),
+    saldo: [...cuenta.values()].sort((a, b) => a.producto.localeCompare(b.producto)).map(({ producto, n }) => {
+      const restante = saldos.find((s) => igual(s.cliente, p.cliente) && igual(s.producto, producto))?.restante ?? 0;
+      return { producto, solicitados: n, restante, estado: estadoSaldo(restante, n) };
+    }),
+  };
+}
+
+/** Qué falta para poder darla por lista para enviar. Vacío = se puede. */
+export function pendientesPreventa(p: Preventa, v: VerificacionPreventa | null, miId: string): string[] {
+  const faltan: string[] = [];
+  if (p.creadoPorId === miId) faltan.push("La debe dar por lista otra persona, no quien la creó.");
+  if (p.deudas.ok !== true) faltan.push("Deudas del cliente en la importadora: falta dejarlo en orden.");
+  if (p.licencia.ok !== true) faltan.push("Licencia sanitaria vigente: falta dejarla en orden.");
+  if (!v) { faltan.push("Comprobando INHEM y contenedores restantes…"); return faltan; }
+  v.inhem.filter((x) => !x.ok).forEach((x) => faltan.push(`Sin INHEM vigente: ${nombreProducto({ ...x, corte: null })}.`));
+  v.saldo.filter((x) => x.estado === "bloqueado").forEach((x) =>
+    faltan.push(`${x.producto}: al cliente le restan ${x.restante} y piden ${x.solicitados}. Hace falta una demanda nueva.`));
+  return faltan;
+}
+
+/** Errores que impiden guardar una preventa. El BL y los números de contenedor son opcionales hasta enviarla. */
+export function erroresPreventa(e: PreventaEntrada, preventas: Preventa[], contenedores: Contenedor[], catalogos: Catalogos): string[] {
+  const errores: string[] = [];
+  const bl = e.bl.trim().toUpperCase();
+  if (!e.tipo) errores.push("Indica el tipo de envío: comercial o consignación.");
+  for (const [campo, nombre] of [["naviera", "la naviera"], ["importadora", "la importadora"], ["nacionalizadora", "la empresa que nacionaliza"], ["cliente", "el cliente"]] as const)
+    if (!e[campo].trim()) errores.push(`Indica ${nombre}.`);
+  if (bl && (contenedores.some((c) => c.bl === bl) || preventas.some((p) => p.id !== e.id && p.estado !== "cancelada" && p.bl?.toUpperCase() === bl)))
+    errores.push(`Ya existe un envío o una preventa con el BL ${bl}.`);
+  if (!e.contenedores.length) errores.push("Agrega al menos un contenedor.");
+  const vistos = new Set<string>();
+  e.contenedores.forEach((c, i) => {
+    const n = normalizarNumero(c.numero);
+    const fila = `Contenedor ${i + 1}`;
+    if (n) {
+      if (!formatoValido(n)) errores.push(`${fila}: el número debe tener 4 letras y 7 números.`);
+      else if (vistos.has(n)) errores.push(`${fila}: ${n} está repetido.`);
+      else if (contenedores.some((x) => x.numero === n)) errores.push(`${fila}: ${n} ya está registrado en un envío.`);
+      else if (preventas.some((p) => p.id !== e.id && p.estado === "revision" && p.contenedores.some((x) => x.numero === n))) errores.push(`${fila}: ${n} ya está en otra preventa.`);
+      vistos.add(n);
+    }
+    if (!c.producto.trim()) errores.push(`${fila}: indica el producto.`);
+    if (!c.marca.trim()) errores.push(`${fila}: indica la marca.`);
+    if (c.producto.trim() && llevaCorte(c.producto, catalogos.productos) && !c.corte.trim()) errores.push(`${fila}: indica el corte del pollo.`);
+  });
+  return errores;
+}
+
+/** Pares producto + marca que ya se han usado en envíos y preventas. */
+export interface ParProductoMarca { producto: string; marca: string }
+export function paresDe(contenedores: { producto: string; marca: string }[], preventas: { contenedores: { producto: string; marca: string }[] }[]): ParProductoMarca[] {
+  const vistos = new Set<string>();
+  const salida: ParProductoMarca[] = [];
+  for (const c of [...contenedores, ...preventas.flatMap((p) => p.contenedores)]) {
+    if (!c.producto.trim() || !c.marca.trim()) continue;
+    const clave = `${sinTildes(c.producto.trim())}|${sinTildes(c.marca.trim())}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    salida.push({ producto: c.producto.trim(), marca: c.marca.trim() });
+  }
+  return salida;
+}
+
+/** Marcas registradas (activas en el catálogo) que ya se usan con ese producto. */
+export function marcasDe(producto: string, pares: ParProductoMarca[], marcasActivas: string[]): string[] {
+  const p = sinTildes(producto.trim());
+  if (!p) return [];
+  const resultado: string[] = [];
+  for (const par of pares) {
+    if (sinTildes(par.producto) !== p) continue;
+    const nombre = marcasActivas.find((m) => sinTildes(m) === sinTildes(par.marca));
+    if (nombre && !resultado.includes(nombre)) resultado.push(nombre);
+  }
+  return resultado.sort((a, b) => a.localeCompare(b, "es"));
+}
+
+/** Productos con los que ya se ha usado esa marca. */
+export function productosDeMarca(marca: string, pares: ParProductoMarca[]): string[] {
+  const m = sinTildes(marca.trim());
+  return [...new Set(pares.filter((x) => sinTildes(x.marca) === m).map((x) => x.producto))];
 }
