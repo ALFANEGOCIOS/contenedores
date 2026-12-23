@@ -1,7 +1,7 @@
 // Contrato con la base de datos. Los nombres de aquí coinciden con supabase/esquema.sql.
 import { TIPOS_DOCUMENTO, extension, normalizarNumero } from "./reglas";
 import { clienteSupabase } from "./supabase";
-import type { Catalogos, Contenedor, Demanda, Documento, Inhem, Lista, Preventa, Repositorio, Revision, Saldo, VerificacionPreventa } from "./types";
+import type { Catalogos, ClienteEntrada, Contenedor, Demanda, Documento, Inhem, Lista, Preventa, Repositorio, Revision, Saldo, VerificacionPreventa } from "./types";
 
 const BUCKET = "documentos"; // pre-cita y factura
 const ADJUNTOS = "adjuntos"; // documentos de respaldo
@@ -21,6 +21,13 @@ function fallo(error: { message: string; code?: string } | null): asserts error 
 
 export function repositorioSupabase(): Repositorio {
   const sb = clienteSupabase();
+  /** Un producto nuevo se registra con su país de origen antes de guardar el envío o la preventa. */
+  const registrarOrigenes = async (origenes?: Record<string, string>) => {
+    for (const [producto, origen] of Object.entries(origenes ?? {})) {
+      const { error } = await sb.rpc("registrar_producto", { p_nombre: producto.trim(), p_origen: origen.trim() });
+      fallo(error);
+    }
+  };
 
   async function subir(contenedorId: string, clase: string, f: File) {
     const ext = f.type === "application/pdf" ? "pdf" : f.type === "image/png" ? "png" : "jpg";
@@ -66,13 +73,24 @@ export function repositorioSupabase(): Repositorio {
     },
     async catalogos() {
       const cat = {} as Catalogos;
+      // Acreditaciones cliente-importadora. Si aún no se aplicó migracion-clientes.sql, la tabla no existe y se deja vacío.
+      const acreditaciones = await sb.from("cliente_importadoras").select("cliente_id, importadora_id").limit(PAGINA)
+        .then((r) => (r.error ? [] : r.data ?? []));
       await Promise.all(LISTAS.map(async (lista) => {
         const { data, error } = await sb.from(lista).select("*").order("nombre");
         fallo(error);
         cat[lista] = (data ?? []).map((x) => ({
-          id: String(x.id), nombre: x.nombre, activo: x.activo, ...(lista === "productos" ? { llevaCorte: x.lleva_corte } : {}),
+          id: String(x.id), nombre: x.nombre, activo: x.activo,
+          ...(lista === "productos" ? { llevaCorte: x.lleva_corte, origen: x.origen ?? "" } : {}),
+          ...(lista === "clientes" ? { licenciaNumero: x.licencia_numero ?? "", licenciaVence: x.licencia_vence ?? null, importadoras: [] as string[] } : {}),
         }));
       }));
+      const nombreImp = new Map(cat.importadoras.map((i) => [i.id, i.nombre]));
+      for (const a of acreditaciones) {
+        const cliente = cat.clientes.find((c) => c.id === String(a.cliente_id));
+        const imp = nombreImp.get(String(a.importadora_id));
+        if (cliente && imp) cliente.importadoras = [...(cliente.importadoras ?? []), imp];
+      }
       return cat;
     },
     async historial(id) {
@@ -81,6 +99,7 @@ export function repositorioSupabase(): Repositorio {
       return (data ?? []).map((r) => ({ id: String(r.id), anterior: r.estado_anterior, nuevo: r.estado_nuevo, usuario: r.usuario ?? "", fecha: r.fecha }));
     },
     async guardarEnvio(e) {
+      await registrarOrigenes(e.origenes);
       const { error } = await sb.rpc("guardar_envio", {
         p: {
           id: e.id, bl: e.bl.trim().toUpperCase(), tipo: e.tipo, naviera: e.naviera.trim(), importadora: e.importadora.trim(),
@@ -102,6 +121,17 @@ export function repositorioSupabase(): Repositorio {
       const fac = await subir(id, "factura", factura);
       const { error } = await sb.rpc("marcar_listo", { p_id: id, p_precita: pre, p_factura: fac });
       fallo(error);
+    },
+    async marcarListoVarios(ids, precita, factura) {
+      // Primero se suben todos los archivos y después se cambia el estado, para no dejar a medias por un fallo de subida.
+      const subidos: [string, string, string][] = [];
+      for (const id of ids) subidos.push([id, await subir(id, "precita", precita), await subir(id, "factura", factura)]);
+      let hechos = 0;
+      for (const [id, pre, fac] of subidos) {
+        const { error } = await sb.rpc("marcar_listo", { p_id: id, p_precita: pre, p_factura: fac });
+        if (error) throw new Error(hechos ? `${error.message} (ya pasaron ${hechos} de ${ids.length}; revisa el envío y repite para el resto)` : error.message);
+        hechos++;
+      }
     },
     async deshacerEstado(id, esperado) {
       const { error } = await sb.rpc("deshacer_estado", { p_id: id, p_esperado: esperado });
@@ -182,6 +212,7 @@ export function repositorioSupabase(): Repositorio {
       }));
     },
     async guardarPreventa(e) {
+      await registrarOrigenes(e.origenes);
       const { error } = await sb.rpc("guardar_preventa", {
         p: {
           id: e.id, bl: e.bl.trim().toUpperCase(), tipo: e.tipo, naviera: e.naviera.trim(), importadora: e.importadora.trim(),
@@ -211,7 +242,22 @@ export function repositorioSupabase(): Repositorio {
     async verificarPreventa(id) {
       const { data, error } = await sb.rpc("verificar_preventa", { p_id: id });
       fallo(error);
+      if (!data?.licencia || !data?.acreditado) throw new Error("Falta aplicar supabase/migracion-clientes.sql en la base de datos.");
       return data as VerificacionPreventa;
+    },
+    async registrarProducto(nombre, origen) {
+      const { error } = await sb.rpc("registrar_producto", { p_nombre: nombre.trim(), p_origen: origen.trim() });
+      fallo(error);
+    },
+    async ponerOrigenProducto(id, origen) {
+      const { error } = await sb.rpc("poner_origen_producto", { p_id: Number(id), p_origen: origen.trim() });
+      fallo(error);
+    },
+    async guardarCliente(c: ClienteEntrada) {
+      const { error } = await sb.rpc("guardar_cliente", {
+        p: { id: c.id, nombre: c.nombre.trim(), licencia_numero: c.licenciaNumero.trim(), licencia_vence: c.licenciaVence, importadoras: c.importadoras },
+      });
+      fallo(error);
     },
     async inhem() {
       const { data, error } = await sb.from("inhem_legibles").select("*").order("producto").limit(PAGINA);

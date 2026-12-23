@@ -5,6 +5,7 @@ import { TIPOS, digitoCorrecto, erroresPreventa, formatoValido, llevaCorte, marc
 import type { Catalogos, Contenedor, ItemCatalogo, Lista, Preventa, PreventaEntrada } from "@/lib/types";
 import { Modal } from "./ui";
 import SelectConOtro from "./SelectConOtro";
+import { ListaPaises } from "./ui";
 
 let serie = 0;
 const fila = (producto = "", marca = "") => ({ clave: `p${++serie}`, id: null as string | null, numero: "", producto, marca, corte: "" });
@@ -28,6 +29,7 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
   const pares = useMemo(() => paresDe(contenedores, preventas), [contenedores, preventas]);
   const [datos, setDatos] = useState(inicial.datos);
   const [filas, setFilas] = useState(inicial.filas);
+  const [origenes, setOrigenes] = useState<Record<string, string>>({});
   const [errores, setErrores] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
@@ -53,6 +55,11 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
     return otros.length ? `«${m}» se ha usado con ${otros.join(", ")}, no con ${producto.trim()}. Revísala; si es correcta, se registrará también para este producto.` : undefined;
   };
 
+  /** Origen de cada producto que aún no está en el catálogo (se registra junto con el envío). */
+  const esNuevoProducto = (p: string) => p.trim() !== "" && !existente(catalogos.productos, p);
+  const origenDe = (p: string) => origenes[sinTildes(p.trim())] ?? "";
+  const origenesNuevos = () => Object.fromEntries(filas.filter((f) => esNuevoProducto(f.producto)).map((f) => [f.producto.trim(), origenDe(f.producto).trim()]));
+
   async function guardar(ev: React.FormEvent) {
     ev.preventDefault();
     const entrada: PreventaEntrada = {
@@ -60,6 +67,7 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
       contenedores: filas.map(({ id, numero, producto, marca, corte }) => ({
         id, numero: normalizarNumero(numero), producto, marca, corte: llevaCorte(producto, catalogos.productos) ? corte : "",
       })),
+      origenes: origenesNuevos(),
     };
     const problemas = erroresPreventa(entrada, preventas, contenedores, catalogos);
     setErrores(problemas);
@@ -69,15 +77,12 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
   }
 
   const catalogo = (campo: "naviera" | "importadora" | "nacionalizadora" | "cliente", lista: Lista, etiqueta: string) => {
-    const valor = datos[campo].trim();
-    const igual = existente(catalogos[lista], valor);
+    const otro = { cliente: "Nuevo cliente", naviera: "Nueva naviera", importadora: "Nueva importadora", nacionalizadora: "Nueva empresa que nacionaliza" }[campo];
     return (
-      <label className="campo">
-        <span>{etiqueta}</span>
-        <input list={`dlp-${lista}`} value={datos[campo]} autoComplete="off"
-          onChange={(e) => poner(campo, e.target.value)} onBlur={() => poner(campo, igual ?? valor)} />
-        {valor && !igual && <small>Nombre nuevo: se agregará a la lista.</small>}
-      </label>
+      <SelectConOtro etiqueta={etiqueta} aria={etiqueta} valor={datos[campo]} textoOtro={otro}
+        opciones={activos(catalogos[lista]).map((x) => x.nombre)} placeholder={`Elige ${etiqueta.toLowerCase()}`}
+        normalizar={(v) => existente(catalogos[lista], v) ?? v.trim()} existe={(v) => !!existente(catalogos[lista], v)}
+        nuevo="Nombre nuevo: se agregará a la lista." onCambio={(v) => poner(campo, v)} />
     );
   };
 
@@ -97,10 +102,8 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
       )
     }>
       <form id="preventa" onSubmit={guardar} onChange={() => errores.length && setErrores([])} noValidate>
-        {(["clientes", "importadoras", "navieras", "nacionalizadoras"] as Lista[]).map((l) => (
-          <datalist key={l} id={`dlp-${l}`}>{activos(catalogos[l]).map((x) => <option key={x.id} value={x.nombre} />)}</datalist>
-        ))}
-        {preventa && <p className="tenue">Al guardar los cambios, las revisiones de deudas y licencia se vuelven a pedir.</p>}
+                {preventa && <p className="tenue">Al guardar los cambios, la revisión de deudas se vuelve a pedir.</p>}
+        <ListaPaises />
         <div className="rejilla">
           <label className="campo">
             <span>Número de BL (si ya lo tienes)</span>
@@ -141,10 +144,14 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
                 opciones={activos(catalogos.productos).map((x) => x.nombre)} placeholder="Elige el producto"
                 normalizar={(v) => existente(catalogos.productos, v) ?? v.trim()} existe={(v) => !!existente(catalogos.productos, v)}
                 nuevo="Producto nuevo: se agregará a la lista."
+                extra={<label className="campo"><span>País de origen</span>
+                  <input list="paises" aria-label={`País de origen de ${f.producto.trim() || "producto nuevo"}`} value={origenDe(f.producto)} autoComplete="off" placeholder="Ej.: EE. UU."
+                    onChange={(e) => setOrigenes((o) => ({ ...o, [sinTildes(f.producto.trim())]: e.target.value }))} />
+                </label>}
                 onCambio={(v) => cambiarProducto(f.clave, v)} />
               <SelectConOtro key={`m-${f.clave}-${sinTildes(f.producto)}`} etiqueta="Marca" aria={`Marca del contenedor ${i + 1}`} valor={f.marca}
                 opciones={marcasDe(f.producto, pares, activos(catalogos.marcas).map((x) => x.nombre))}
-                deshabilitado={f.producto.trim() === ""} placeholder={f.producto.trim() ? "Elige la marca" : "Elige primero el producto"}
+                deshabilitado={f.producto.trim() === ""} placeholder={f.producto.trim() ? "Elige la marca" : "Primero el producto"}
                 normalizar={(v) => existente(catalogos.marcas, v) ?? v.trim()} existe={(v) => !!existente(catalogos.marcas, v)}
                 nuevo="Marca nueva: se agregará a la lista."
                 ayuda={avisoMarca(f.producto, f.marca)}

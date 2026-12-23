@@ -1,4 +1,4 @@
-import type { Catalogos, Contenedor, Envio, EnvioEntrada, Estado, EstadoSaldo, Inhem, ItemCatalogo, Preventa, PreventaEntrada, Saldo, Tipo, VerificacionPreventa } from "./types";
+import type { Catalogos, Contenedor, Envio, EnvioEntrada, Estado, EstadoLicencia, EstadoSaldo, Inhem, ItemCatalogo, Preventa, PreventaEntrada, Saldo, Tipo, VerificacionPreventa } from "./types";
 
 export const ESTADOS: { valor: Estado; nombre: string }[] = [
   { valor: "enviado", nombre: "Enviado" },
@@ -164,6 +164,7 @@ export function erroresEnvio(e: EnvioEntrada, existentes: Contenedor[], catalogo
   if (existentes.some((c) => c.bl === bl && c.envioId !== e.id)) errores.push(`Ya existe un envío con el BL ${bl}.`);
   if (!e.contenedores.length) errores.push("Agrega al menos un contenedor.");
   const vistos = new Set<string>();
+  errores.push(...erroresOrigen(e.contenedores, e.origenes, catalogos));
   e.contenedores.forEach((c, i) => {
     const n = normalizarNumero(c.numero);
     const fila = `Contenedor ${i + 1}`;
@@ -176,6 +177,26 @@ export function erroresEnvio(e: EnvioEntrada, existentes: Contenedor[], catalogo
     if (c.producto.trim() && llevaCorte(c.producto, catalogos.productos) && !c.corte.trim()) errores.push(`${fila}: indica el corte del pollo.`);
   });
   return errores;
+}
+
+/** Un producto nuevo (que no está en el catálogo) necesita su país de origen. */
+export function erroresOrigen(contenedores: { producto: string }[], origenes: Record<string, string> | undefined, catalogos: Catalogos): string[] {
+  const faltan = new Set<string>();
+  for (const c of contenedores) {
+    const p = c.producto.trim();
+    if (!p || catalogos.productos.some((x) => sinTildes(x.nombre) === sinTildes(p))) continue;
+    const o = Object.entries(origenes ?? {}).find(([k]) => sinTildes(k) === sinTildes(p))?.[1];
+    if (!o?.trim()) faltan.add(p);
+  }
+  return [...faltan].map((p) => `Indica el país de origen del producto nuevo «${p}».`);
+}
+
+/** Estado de la licencia sanitaria de un cliente. Con 30 días o menos se avisa; vencida o sin fecha no vale. */
+export function estadoLicencia(vence: string | null | undefined, hoy = hoyIso()): EstadoLicencia {
+  if (!vence) return "sin_registro";
+  if (vence < hoy) return "vencida";
+  const dias = Math.round((Date.parse(vence) - Date.parse(hoy)) / 86400000);
+  return dias <= 30 ? "por_vencer" : "vigente";
 }
 
 /** Nombre de perfil limpio (espacios sobrantes fuera) o el motivo por el que no vale. */
@@ -210,9 +231,10 @@ export const inhemVigente = (r: Pick<Inhem, "activo" | "registradoEn">, hoy = ho
 /** Misma comprobación que hace la base de datos: INHEM vigente por producto y saldo de demanda del cliente. */
 export function verificarLocal(
   p: { importadora: string; cliente: string; contenedores: { producto: string; marca: string }[] },
-  inhem: Inhem[], saldos: Saldo[], hoy = hoyIso(),
+  inhem: Inhem[], saldos: Saldo[], clientes: ItemCatalogo[], hoy = hoyIso(),
 ): VerificacionPreventa {
   const igual = (a: string | null, b: string) => a !== null && sinTildes(a.trim()) === sinTildes(b.trim());
+  const cliente = clientes.find((c) => igual(c.nombre, p.cliente));
   const pares = new Map<string, { producto: string; marca: string }>();
   p.contenedores.forEach((c) => { const k = `${sinTildes(c.producto)}|${sinTildes(c.marca)}`; if (!pares.has(k)) pares.set(k, { producto: c.producto, marca: c.marca }); });
   const cuenta = new Map<string, { producto: string; n: number }>();
@@ -230,6 +252,13 @@ export function verificarLocal(
       const restante = saldos.find((s) => igual(s.cliente, p.cliente) && igual(s.producto, producto))?.restante ?? 0;
       return { producto, solicitados: n, restante, estado: estadoSaldo(restante, n) };
     }),
+    licencia: {
+      estado: estadoLicencia(cliente?.licenciaVence, hoy), vence: cliente?.licenciaVence ?? null, numero: cliente?.licenciaNumero ?? "",
+    },
+    acreditado: {
+      ok: (cliente?.importadoras ?? []).some((i) => igual(i, p.importadora)), importadora: p.importadora,
+      importadoras: [...(cliente?.importadoras ?? [])].sort((a, b) => a.localeCompare(b, "es")),
+    },
   };
 }
 
@@ -238,8 +267,10 @@ export function pendientesPreventa(p: Preventa, v: VerificacionPreventa | null, 
   const faltan: string[] = [];
   if (p.creadoPorId === miId) faltan.push("La debe dar por lista otra persona, no quien la creó.");
   if (p.deudas.ok !== true) faltan.push("Deudas del cliente en la importadora: falta dejarlo en orden.");
-  if (p.licencia.ok !== true) faltan.push("Licencia sanitaria vigente: falta dejarla en orden.");
-  if (!v) { faltan.push("Comprobando INHEM y contenedores restantes…"); return faltan; }
+  if (!v) { faltan.push("Comprobando INHEM, contenedores restantes, licencia y acreditación…"); return faltan; }
+  if (v.licencia.estado === "sin_registro") faltan.push("El cliente no tiene fecha de licencia sanitaria. Regístrala en Catálogos, apartado Clientes.");
+  if (v.licencia.estado === "vencida") faltan.push(`La licencia sanitaria del cliente venció el ${fecha(v.licencia.vence)}. Actualízala en Catálogos, apartado Clientes.`);
+  if (!v.acreditado.ok) faltan.push(`El cliente no está acreditado en ${v.acreditado.importadora}. Agrégalo en Catálogos, apartado Clientes.`);
   v.inhem.filter((x) => !x.ok).forEach((x) => faltan.push(`Sin INHEM vigente: ${nombreProducto({ ...x, corte: null })}.`));
   v.saldo.filter((x) => x.estado === "bloqueado").forEach((x) =>
     faltan.push(`${x.producto}: al cliente le restan ${x.restante} y piden ${x.solicitados}. Hace falta una demanda nueva.`));
@@ -257,6 +288,7 @@ export function erroresPreventa(e: PreventaEntrada, preventas: Preventa[], conte
     errores.push(`Ya existe un envío o una preventa con el BL ${bl}.`);
   if (!e.contenedores.length) errores.push("Agrega al menos un contenedor.");
   const vistos = new Set<string>();
+  errores.push(...erroresOrigen(e.contenedores, e.origenes, catalogos));
   e.contenedores.forEach((c, i) => {
     const n = normalizarNumero(c.numero);
     const fila = `Contenedor ${i + 1}`;

@@ -35,6 +35,14 @@ select pg_temp.fallo(format('select convertir_preventa(%L, current_date, current
 select guardar_inhem('{"producto":"Pollo","marca":"","titular":"propio","registrado_en":"2025-01-10","numero":"R-1"}');
 select (verificar_preventa(:'p1')->'inhem'->0->>'ok')::boolean as inhem_ok_ahora;
 select pg_temp.fallo(format('select convertir_preventa(%L, current_date + 5, current_date, ''BL-1'', %L)', :'p1', :'nums'), 'anterior');
+-- Licencia sanitaria y acreditación del cliente se comprueban solas
+select verificar_preventa(:'p1')->'licencia'->>'estado' = 'sin_registro' as licencia_sin_registro;
+select (verificar_preventa(:'p1')->'acreditado'->>'ok')::boolean = false as sin_acreditar;
+select pg_temp.fallo(format('select convertir_preventa(%L, current_date, current_date + 20, ''BL-1'', %L)', :'p1', :'nums'), 'licencia sanitaria');
+select guardar_cliente('{"nombre":"la palma","licencia_numero":"LS-1","licencia_vence":"2099-01-01","importadoras":["MERCOTEX"]}');
+select pg_temp.fallo(format('select convertir_preventa(%L, current_date, current_date + 20, ''BL-1'', %L)', :'p1', :'nums'), 'acreditado');
+select guardar_cliente('{"nombre":"la palma","licencia_numero":"LS-1","licencia_vence":"2099-01-01","importadoras":["MERCOTEX","ALIMPORT"]}');
+select (verificar_preventa(:'p1')->'acreditado'->>'ok')::boolean as acreditado_ok;
 select convertir_preventa(:'p1', current_date, current_date + 20, 'bl-1', :'nums') as envio1 \gset
 select count(*) = 2 as envio_con_2_contenedores from contenedores where envio_id = :'envio1';
 select (select restante from saldo_demandas) = 6 as restan_6;

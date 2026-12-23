@@ -8,10 +8,9 @@ import { Insignia, Modal, Numero, Tipo } from "./ui";
 
 export interface Acciones {
   ver: (e: Envio) => void;
-  llegada: (c: Contenedor) => void;
-  llegadaTodos: (e: Envio) => void;
-  listo: (c: Contenedor) => void;
-  deshacer: (c: Contenedor) => void;
+  llegada: (e: Envio) => void;
+  listo: (e: Envio) => void;
+  deshacer: (e: Envio) => void;
   editar: (e: Envio) => void;
   archivar: (e: Envio) => void;
 }
@@ -44,6 +43,7 @@ export default function DetalleEnvio({ envio: e, docs, repo, acciones, onCerrar,
   const avisar = useCallback((m: string) => setFallo(m), []);
   const archivado = e.contenedores.every((c) => c.archivado);
   const porLlegar = e.contenedores.filter((c) => c.estado === "enviado" && !c.archivado);
+  const porListo = e.contenedores.filter((c) => c.estado === "en_cuba" && !c.archivado);
   const delEnvio = docs.filter((d) => d.envioId === e.envioId && !d.contenedorId);
 
   const dato = (nombre: string, valor: string) => <div><dt>{nombre}</dt><dd>{valor || "—"}</dd></div>;
@@ -53,9 +53,15 @@ export default function DetalleEnvio({ envio: e, docs, repo, acciones, onCerrar,
     <Modal clase="panel ancho" titulo={<span className="titulo-bl">{e.bl} <Tipo tipo={e.tipo} /></span>} onCerrar={onCerrar} pie={
       <>
         {porLlegar.length > 0 && !archivado && (
-          <button className="boton principal ancho" onClick={() => acciones.llegadaTodos(e)}>
-            {porLlegar.length === 1 ? "Marcar «Llegó a Cuba»" : `Marcar los ${porLlegar.length} como «Llegó a Cuba»`}
+          <button className="boton principal ancho" onClick={() => acciones.llegada(e)}>
+            {e.contenedores.length === 1 ? "Marcar «Llegó a Cuba»" : "El envío llegó a Cuba"}
           </button>
+        )}
+        {porLlegar.length === 0 && porListo.length > 0 && !archivado && (
+          <button className="boton principal ancho" onClick={() => acciones.listo(e)}>Marcar listo para recoger</button>
+        )}
+        {e.estado !== "enviado" && !archivado && (
+          <button className="boton fantasma" onClick={() => acciones.deshacer(e)}><Undo2 size={16} /> Deshacer «{nombreEstado(e.estado)}»</button>
         )}
         <button className="boton" onClick={() => acciones.editar(e)}><Pencil size={16} /> Editar envío</button>
         <button className="boton" onClick={() => acciones.archivar(e)}>
@@ -83,13 +89,6 @@ export default function DetalleEnvio({ envio: e, docs, repo, acciones, onCerrar,
               <Insignia estado={c.estado} />
             </div>
             <p className="producto">{nombreProducto(c)}</p>
-            {!c.archivado && (
-              <div className="botones">
-                {c.estado === "enviado" && <button className="boton chico" onClick={() => acciones.llegada(c)}>Llegó a Cuba</button>}
-                {c.estado === "en_cuba" && <button className="boton chico destacado" onClick={() => acciones.listo(c)}>Marcar listo para recoger</button>}
-                {c.estado !== "enviado" && <button className="boton chico fantasma" onClick={() => acciones.deshacer(c)}><Undo2 size={14} /> Deshacer</button>}
-              </div>
-            )}
             <button type="button" className="ver-quitados" aria-expanded={abiertos.has(c.id)} onClick={() => alternar(c.id)}>
               Historial <ChevronDown size={14} className={abiertos.has(c.id) ? "girado" : ""} />
             </button>

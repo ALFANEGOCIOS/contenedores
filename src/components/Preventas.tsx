@@ -40,7 +40,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
   async function guardar(e: PreventaEntrada) {
     await repo.guardarPreventa(e);
     setFormulario(null);
-    await cargar();
+    await Promise.all([cargar(), onEnvioCreado()]); // también refresca los catálogos: la preventa pudo crear nombres nuevos
     avisar(e.id ? "Preventa actualizada." : "Preventa creada. Otra persona debe revisarla.");
   }
 
@@ -75,7 +75,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
                     {new Set(p.contenedores.map((c) => nombreProducto(c))).size > 2 ? "…" : ""}
                   </span>
                   <span className="meta">{p.bl ?? "Sin BL"} · {p.importadora} · creada por {p.creadoPor}, {fecha(p.creadoEn)}</span>
-                  {p.estado === "revision" && <span className="chips">{chip("Deudas", p.deudas)}{chip("Licencia", p.licencia)}</span>}
+                  {p.estado === "revision" && <span className="chips">{chip("Deudas", p.deudas)}</span>}
                   {p.estado === "enviada" && <span className="meta">Revisada por {p.revisadoPor}. Salida {fecha(p.salida)}, ETA {fecha(p.eta)}</span>}
                   {p.estado === "cancelada" && <span className="meta">Cancelada por {p.canceladaPor}: {p.motivo}</span>}
                 </button>

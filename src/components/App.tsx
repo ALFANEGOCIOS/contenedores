@@ -122,20 +122,20 @@ export default function App({ repo }: { repo: Repositorio }) {
 
   const acciones: Acciones = {
     ver: (e) => setDetalle(e.envioId),
-    llegada: (c) => ejecutar(() => repo.marcarLlegada([c.id]), `${c.numero} llegó a Cuba.`),
-    llegadaTodos: (e) => {
-      const ids = e.contenedores.filter((c) => c.estado === "enviado").map((c) => c.id);
-      ejecutar(() => repo.marcarLlegada(ids), ids.length === 1 ? "Llegada registrada." : `Llegada registrada para ${ids.length} contenedores.`);
+    llegada: (e) => {
+      const ids = e.contenedores.filter((c) => c.estado === "enviado" && !c.archivado).map((c) => c.id);
+      ejecutar(() => repo.marcarLlegada(ids), ids.length === 1 ? `${e.bl} llegó a Cuba.` : `${e.bl} llegó a Cuba, con sus ${ids.length} contenedores.`);
     },
-    listo: (c) => setListo(c.id),
+    listo: (e) => setListo(e.envioId),
     editar: (e) => { setDetalle(null); setFormulario({ envioId: e.envioId }); },
-    deshacer: (c) => {
-      const anterior = ESTADOS[pasoEstado(c.estado) - 1].valor;
+    deshacer: (e) => {
+      const anterior = ESTADOS[pasoEstado(e.estado) - 1].valor;
+      const cs = e.contenedores.filter((c) => c.estado === e.estado && !c.archivado);
       setConfirmacion({
         titulo: "Deshacer estado",
-        texto: `${c.numero} volverá a «${nombreEstado(anterior)}».${c.estado === "listo" ? " La pre-cita y la factura dejarán de estar adjuntas y habrá que subirlas otra vez." : ""}`,
+        texto: `${e.bl} volverá a «${nombreEstado(anterior)}»${cs.length > 1 ? `, con sus ${cs.length} contenedores` : ""}.${e.estado === "listo" ? " La pre-cita y la factura dejarán de estar adjuntas y habrá que subirlas otra vez." : ""}`,
         boton: "Deshacer",
-        accion: () => ejecutar(() => repo.deshacerEstado(c.id, c.estado), `${c.numero} volvió a «${nombreEstado(anterior)}».`),
+        accion: () => ejecutar(async () => { for (const c of cs) await repo.deshacerEstado(c.id, c.estado); }, `${e.bl} volvió a «${nombreEstado(anterior)}».`),
       });
     },
     archivar: (e) => {
@@ -389,21 +389,23 @@ export default function App({ repo }: { repo: Repositorio }) {
       </main>
 
       {menu && menuE && (
-        <div className="menu" style={{ left: menu.x, top: Math.min(menu.y + 4, window.innerHeight - 150) }} onClick={() => setMenu(null)}>
+        <div className="menu" style={{ left: menu.x, top: Math.min(menu.y + 4, window.innerHeight - 220) }} onClick={() => setMenu(null)}>
           <button onClick={() => acciones.ver(menuE)}>Ver detalle</button>
+          {menuE.conteo.enviado > 0 && vista !== "archivados" && <button onClick={() => acciones.llegada(menuE)}>El envío llegó a Cuba</button>}
+          {menuE.conteo.enviado === 0 && menuE.conteo.en_cuba > 0 && vista !== "archivados" && <button onClick={() => acciones.listo(menuE)}>Marcar listo para recoger</button>}
           <button onClick={() => acciones.editar(menuE)}>Editar envío</button>
           <button onClick={() => acciones.archivar(menuE)}>{vista === "archivados" ? "Restaurar" : "Archivar"}</button>
         </div>
       )}
 
       {detalle && porId(detalle) && <DetalleEnvio envio={porId(detalle)!} docs={docs} onCambio={cargar} repo={repo} acciones={acciones} onCerrar={() => setDetalle(null)} />}
-      {listo && porIdContenedor(listo) && (
-        <DialogoListo c={porIdContenedor(listo)!} onCerrar={() => setListo(null)} onConfirmar={async (p, f) => {
-          const n = porIdContenedor(listo)!.numero;
-          await repo.marcarListo(listo, p, f);
+      {listo && porId(listo) && (
+        <DialogoListo bl={porId(listo)!.bl} cs={porId(listo)!.contenedores.filter((c) => c.estado === "en_cuba" && !c.archivado)} onCerrar={() => setListo(null)} onConfirmar={async (p, f) => {
+          const e = porId(listo)!;
+          await repo.marcarListoVarios(e.contenedores.filter((c) => c.estado === "en_cuba" && !c.archivado).map((c) => c.id), p, f);
           setListo(null);
           await cargar();
-          avisar(`${n} está listo para recoger.`);
+          avisar(`${e.bl} está listo para recoger.`);
         }} />
       )}
       {formulario && <FormularioEnvio documentos={docs} envioId={formulario.envioId} contenedores={todos ?? []} pares={pares} catalogos={catalogos} onCerrar={() => setFormulario(null)} onGuardar={guardar} />}

@@ -8,6 +8,19 @@ export interface ItemCatalogo {
   activo: boolean;
   /** Solo en productos: pide el corte al registrarlo (pollo). */
   llevaCorte?: boolean;
+  /** Solo en productos: país de origen que pide la importadora. Vacío en los que existían antes de pedirlo. */
+  origen?: string;
+  /** Solo en clientes: licencia sanitaria y las importadoras donde está acreditado. */
+  licenciaNumero?: string;
+  licenciaVence?: string | null;
+  importadoras?: string[];
+}
+export interface ClienteEntrada {
+  id: string | null;
+  nombre: string;
+  licenciaNumero: string;
+  licenciaVence: string;
+  importadoras: string[];
 }
 export type Catalogos = Record<Lista, ItemCatalogo[]>;
 
@@ -82,6 +95,8 @@ export interface EnvioEntrada {
   entregaDocumentos: string | null;
   notas: string;
   contenedores: { id: string | null; numero: string; producto: string; marca: string; corte: string }[];
+  /** País de origen de los productos nuevos de este envío (por nombre de producto). */
+  origenes?: Record<string, string>;
 }
 
 export interface CambioEstado {
@@ -130,13 +145,17 @@ export interface PreventaEntrada {
   cliente: string;
   notas: string;
   contenedores: { id: string | null; numero: string; producto: string; marca: string; corte: string }[];
+  origenes?: Record<string, string>;
 }
 /** Lo que se pide al darla por lista para enviar. Los números y el BL solo si faltaban. */
 export interface ConversionDatos { salida: string; eta: string; bl: string; numeros: Record<string, string> }
 export type EstadoSaldo = "ok" | "alerta" | "bloqueado";
+export type EstadoLicencia = "vigente" | "por_vencer" | "vencida" | "sin_registro";
 export interface VerificacionPreventa {
   inhem: { producto: string; marca: string; ok: boolean }[];
   saldo: { producto: string; solicitados: number; restante: number; estado: EstadoSaldo }[];
+  licencia: { estado: EstadoLicencia; vence: string | null; numero: string };
+  acreditado: { ok: boolean; importadora: string; importadoras: string[] };
 }
 export interface Inhem {
   id: string;
@@ -167,6 +186,8 @@ export interface Repositorio {
   guardarEnvio(envio: EnvioEntrada): Promise<void>;
   marcarLlegada(ids: string[]): Promise<void>;
   marcarListo(id: string, precita: File, factura: File): Promise<void>;
+  /** Listo para recoger de todo un BL: los mismos dos archivos quedan adjuntos a cada contenedor. */
+  marcarListoVarios(ids: string[], precita: File, factura: File): Promise<void>;
   deshacerEstado(id: string, esperado: Estado): Promise<void>;
   archivar(ids: string[], archivado: boolean): Promise<void>;
   urlArchivo(path: string): Promise<string>;
@@ -178,6 +199,9 @@ export interface Repositorio {
   renombrarCatalogo(lista: Lista, id: string, nombre: string): Promise<void>;
   activarCatalogo(lista: Lista, id: string, activo: boolean): Promise<void>;
   productoLlevaCorte(id: string, valor: boolean): Promise<void>;
+  registrarProducto(nombre: string, origen: string): Promise<void>;
+  ponerOrigenProducto(id: string, origen: string): Promise<void>;
+  guardarCliente(c: ClienteEntrada): Promise<void>;
   preventas(): Promise<Preventa[]>;
   guardarPreventa(e: PreventaEntrada): Promise<void>;
   revisarPreventa(id: string, revision: "deudas" | "licencia", ok: boolean | null, nota: string): Promise<void>;

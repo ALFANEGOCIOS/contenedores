@@ -72,3 +72,9 @@ export function Avance({ envio }: { envio: import("@/lib/types").Envio }) {
     </span>
   );
 }
+
+export const PAISES = ["EE. UU.", "Brasil", "Argentina", "México", "Canadá", "España", "Chile", "Uruguay", "Paraguay", "China", "Panamá", "Colombia"];
+/** Sugerencias de país para los campos de origen (se puede escribir cualquier otro). */
+export function ListaPaises() {
+  return <datalist id="paises">{PAISES.map((p) => <option key={p} value={p} />)}</datalist>;
+}

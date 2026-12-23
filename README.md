@@ -60,17 +60,36 @@ Una venta se registra antes de confirmarla y se comprueba antes de enviar desde 
 
 - Una persona crea la preventa y **otra distinta** la revisa. Quedan guardados quién la creó y quién la revisó.
 - Comprobaciones automáticas: **INHEM** (Catálogos → INHEM: productos registrados, 5 años de vigencia, propios o de la importadora) y **contenedores restantes** (Catálogos → Demandas).
-- Comprobaciones a mano: **deudas en la importadora** y **licencia sanitaria**. Si hay un problema se anota el motivo.
+- También automáticas: **licencia sanitaria del cliente** (con su fecha de vencimiento) y **cliente acreditado en la importadora** de la preventa. Ambas se llenan en Catálogos → Clientes. Licencia vencida o sin fecha, o cliente sin acreditar, bloquean; con 30 días o menos para vencer solo avisa.
+- A mano queda **deudas en la importadora**. Si hay un problema se anota el motivo.
 - Con todo en orden aparece «Listo para enviar»: pide fecha de salida y fecha estimada de llegada, y la preventa pasa a Envíos (BL y números de contenedor se completan ahí si faltaban). La conversión descuenta la demanda del cliente.
 - Reserva de 5: si tras esta preventa quedarían 5 o menos, se muestra una alerta roja pero se puede enviar. Con 5 o menos restantes antes de la preventa, o si se piden más de los que restan, queda bloqueada hasta registrar una demanda nueva.
 - Un cliente o producto sin demanda registrada cuenta como 0 restantes.
-- Editar una preventa borra las revisiones manuales. Se puede cancelar con un motivo obligatorio.
+- Editar una preventa borra la revisión manual de deudas. Se puede cancelar con un motivo obligatorio.
 - Los envíos creados directamente con «Nuevo envío» no descuentan demanda; solo las preventas convertidas.
 - Base de datos: ejecuta `supabase/migracion-preventas.sql` (solo agrega, va en una transacción y no toca lo existente). Se puede aplicar antes de subir la nueva versión.
 - En la demo, «Cambiar de persona» alterna entre dos usuarios para probar la revisión.
 
 - Producto y marca son listas con «Otro…» al final (en envíos y preventas). Las marcas que salen son las ya usadas con ese producto en envíos y preventas; una marca nueva se escribe con «Otro…» y se registra al guardar. Si escriben una marca que existe pero se usó con otros productos, la app avisa sin bloquear. No requiere cambios en la base de datos.
 - En una preventa en revisión, las verificaciones se recalculan solas al editarla, al volver a la pestaña y cada 30 segundos; «Volver a comprobar» sigue disponible.
+
+## Clientes y origen de los productos
+
+- Catálogos → **Clientes** es una tabla: licencia sanitaria (número, vencimiento y estado: vigente, por vencer, vencida o sin registrar) y las importadoras donde está acreditado. Un cliente se registra una sola vez aunque trabaje con varias importadoras.
+- Cada producto lleva su **país de origen** (lo pide la importadora). Un producto nuevo, ya sea desde Catálogos o al guardar un envío o preventa con «Otro…», pide el origen en ese momento. Los productos que ya existían muestran «Falta el país de origen» hasta completarlos.
+- Los envíos que se crean directamente con «Nuevo envío» no comprueban licencia ni acreditación; solo las preventas.
+- Base de datos: `supabase/migracion-clientes.sql`, después de `migracion-preventas.sql`. Agrega columnas opcionales, una tabla y funciones, y reemplaza `verificar_preventa` y `convertir_preventa`. Hasta aplicarla, la nueva versión de la app no puede comprobar preventas.
+
+## Nombres desde el catálogo
+
+- En envíos y preventas, cliente, naviera, importadora y empresa que nacionaliza son listas con lo que hay en Catálogos, más al final «Nuevo cliente», «Nueva naviera», «Nueva importadora» o «Nueva empresa que nacionaliza» para escribir uno nuevo, que queda registrado al guardar. Un cliente nuevo queda sin licencia ni importadoras acreditadas hasta completarlos en Catálogos → Clientes.
+
+## Estados por BL
+
+- Los cambios de estado se hacen una sola vez, desde el BL (en el detalle o en el menú de la fila): «El envío llegó a Cuba», «Marcar listo para recoger» y «Deshacer». Afectan a todos los contenedores del BL.
+- «Listo para recoger» pide una pre-cita (PDF) y una factura una sola vez; los mismos archivos quedan adjuntos a cada contenedor.
+- No requiere cambios en la base de datos.
+- Si un BL quedó con contenedores en estados distintos (datos anteriores), cada botón actúa sobre los que están en ese paso.
 
 ## Pendiente
 

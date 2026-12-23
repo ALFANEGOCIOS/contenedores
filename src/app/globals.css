@@ -389,3 +389,40 @@ fieldset.campo { border: 0; padding: 0; margin: 0; }
 .campo > label { display: flex; flex-direction: column; gap: 6px; }
 .campo > label + input { margin-top: 6px; }
 .campo > label > span { font-weight: 600; font-size: 13px; }
+
+/* Clientes: licencia sanitaria e importadoras */
+.barra-clientes { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 4px; }
+.buscador { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; max-width: 360px; padding: 0 12px; border: 1px solid var(--linea); border-radius: var(--r); background: var(--panel); color: var(--tenue); }
+.buscador input { border: 0 !important; padding: 0 !important; height: 36px; background: transparent !important; outline-offset: 6px; }
+.tabla-scroll { overflow-x: auto; border: 1px solid var(--linea); border-radius: 10px; }
+.tabla-clientes th:last-child, .tabla-clientes td:last-child { position: static; }
+.tabla-clientes td { white-space: normal; vertical-align: middle; height: auto; padding: 10px 12px; }
+.tabla-clientes th { padding: 9px 12px; }
+.tabla-clientes tr.apagado td { opacity: 0.6; }
+.tabla-clientes .acciones { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.solo-lectores { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pastilla { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+.pastilla.vigente { background: var(--listo-f); color: var(--listo); }
+.pastilla.por_vencer { background: var(--cuba-f); color: var(--cuba); }
+.pastilla.vencida { background: var(--peligro-f); color: var(--peligro); }
+.pastilla.sin_registro { background: var(--suave); color: var(--tenue); border: 1px solid var(--linea); }
+.chips-imp { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { padding: 2px 9px; border-radius: 6px; background: var(--enviado-f); color: var(--enviado); font-size: 12.5px; font-weight: 600; }
+.sin-dato { color: var(--tenue); }
+.importadoras-cliente { margin: 16px 0 0; padding: 0; border: 0; min-width: 0; }
+.importadoras-cliente legend { padding: 0; margin-bottom: 8px; font-weight: 600; font-size: 13px; }
+.marcas-imp input[type="checkbox"] { width: auto; margin: 0; }
+.marcas-imp { display: flex; flex-wrap: wrap; gap: 8px; }
+.marcas-imp label { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border: 1px solid var(--linea); border-radius: var(--r); background: var(--panel); cursor: pointer; }
+.marcas-imp label.marcado { border-color: var(--enviado); background: var(--enviado-f); font-weight: 600; }
+.otra-imp { display: flex; gap: 8px; margin-top: 10px; }
+.otra-imp input { flex: 1; }
+@media (max-width: 720px) {
+  .tabla-scroll { border: 0; overflow: visible; }
+  .tabla-clientes thead { display: none; }
+  .tabla-clientes, .tabla-clientes tbody, .tabla-clientes tr, .tabla-clientes td { display: block; width: 100%; }
+  .tabla-clientes tr { margin-bottom: 10px; border: 1px solid var(--linea); border-radius: 10px; background: var(--panel); padding: 4px 0; }
+  .tabla-clientes td { border: 0; padding: 7px 14px; }
+  .tabla-clientes td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; font-size: 12px; font-weight: 600; color: var(--tenue); margin-bottom: 2px; }
+  .tabla-clientes .acciones { justify-content: flex-start; }
+}

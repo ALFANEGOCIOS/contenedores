@@ -68,15 +68,22 @@ function semilla(): Datos {
     inh: [inhem("Pollo", null, "propio", null, "2024-03-10"), inhem("Aceite vegetal", null, "importadora", "MERCOTEX", "2023-09-01"), inhem("SODA RITZ", null, "propio", null, "2020-05-01")],
     dem: [demanda("LA PALMA", "Pollo", 12, "Orden de compra de diciembre"), demanda("BRISAMAR", "Aceite vegetal", 6, ""), demanda("LORKIN", "SODA RITZ", 20, "")],
     cat: {
-      clientes: lista(nombres("cliente")), importadoras: lista(nombres("importadora")), navieras: lista(nombres("naviera")),
+      // Ejemplos: LA PALMA con la licencia por vencer, BRISAMAR vigente y LORKIN vencida; cada uno con sus importadoras.
+      clientes: lista(nombres("cliente"), (n) => ({
+        licenciaNumero: { "LA PALMA": "LS-2025-0418", BRISAMAR: "LS-2025-0771", LORKIN: "LS-2024-0230" }[n] ?? "",
+        licenciaVence: { "LA PALMA": iso(20), BRISAMAR: iso(400), LORKIN: iso(-60) }[n] ?? null,
+        importadoras: ({ "LA PALMA": ["ALIMPORT", "MERCOTEX"], BRISAMAR: ["MERCOTEX"], LORKIN: ["MAPRINTER"] } as Record<string, string[]>)[n] ?? [],
+      })), importadoras: lista(nombres("importadora")), navieras: lista(nombres("naviera")),
       nacionalizadoras: lista(nombres("nacionalizadora")), marcas: lista(nombres("marca")),
-      productos: lista(nombres("producto"), (n) => ({ llevaCorte: pareceDePollo(n) })),
+      productos: lista(nombres("producto"), (n) => ({
+        llevaCorte: pareceDePollo(n), origen: { Pollo: "EE. UU.", "Aceite vegetal": "Brasil", "SODA RITZ": "México" }[n] ?? "",
+      })),
       cortes: lista(["Cuartos", "Muslos", "Pechuga", "Alitas"]),
     },
   };
 }
 
-const CLAVE = "contenedores-demo-v5";
+const CLAVE = "contenedores-demo-v6";
 
 export function repositorioDemo(): Repositorio {
   let datos: Datos | null = null;
@@ -107,8 +114,18 @@ export function repositorioDemo(): Repositorio {
     const items = leer().cat[lista];
     const hay = items.find((x) => sinTildes(x.nombre) === sinTildes(v));
     if (hay) { hay.activo = true; return hay.nombre; }
-    items.push({ id: crypto.randomUUID(), nombre: v, activo: true, ...(lista === "productos" ? { llevaCorte: pareceDePollo(v) } : {}) });
+    items.push({ id: crypto.randomUUID(), nombre: v, activo: true,
+      ...(lista === "productos" ? { llevaCorte: pareceDePollo(v), origen: "" } : {}),
+      ...(lista === "clientes" ? { licenciaNumero: "", licenciaVence: null, importadoras: [] } : {}) });
     return v;
+  };
+  /** Pone el origen a los productos nuevos de un envío o preventa (la base lo hace con registrar_producto). */
+  const aplicarOrigenes = (origenes?: Record<string, string>) => {
+    for (const [producto, origen] of Object.entries(origenes ?? {})) {
+      const nombre = asegurar("productos", producto);
+      const item = leer().cat.productos.find((x) => x.nombre === nombre);
+      if (item && !item.origen && origen.trim()) item.origen = origen.trim();
+    }
   };
 
   const nuevaDemo = (cat: Lista, nombre: string) => asegurar(cat, nombre);
@@ -144,6 +161,7 @@ export function repositorioDemo(): Repositorio {
     async historial(id) { return [...(leer().h[id] ?? [])].reverse(); },
     async guardarEnvio(e) {
       const d = leer();
+      aplicarOrigenes(e.origenes);
       const envioId = e.id ?? crypto.randomUUID();
       const comunes = {
         bl: e.bl.trim().toUpperCase(), tipo: e.tipo as Tipo, naviera: asegurar("navieras", e.naviera),
@@ -201,6 +219,10 @@ export function repositorioDemo(): Repositorio {
       c.listoEn = new Date().toISOString();
       c.listoPor = YO;
       persistir();
+    },
+    async marcarListoVarios(ids, precita, factura) {
+      for (const id of ids) if (buscar(id).estado !== "en_cuba") throw new Error("Primero marca que el envío llegó a Cuba.");
+      for (const id of ids) await this.marcarListo(id, precita, factura);
     },
     async deshacerEstado(id, esperado) {
       const c = buscar(id);
@@ -261,6 +283,41 @@ export function repositorioDemo(): Repositorio {
       if (item) item.activo = activo;
       persistir();
     },
+    async registrarProducto(nombre, origen) {
+      if (!origen.trim()) throw new Error("Indica el país de origen del producto");
+      aplicarOrigenes({ [nombre]: origen });
+      persistir();
+    },
+    async ponerOrigenProducto(id, origen) {
+      const item = leer().cat.productos.find((x) => x.id === id);
+      if (!item) throw new Error("El producto no existe");
+      if (!origen.trim()) throw new Error("Indica el país de origen del producto");
+      item.origen = origen.trim();
+      persistir();
+    },
+    async guardarCliente(c) {
+      const clientes = leer().cat.clientes;
+      const nombre = c.nombre.trim();
+      if (!nombre) throw new Error("Escribe el nombre del cliente");
+      let item = c.id ? clientes.find((x) => x.id === c.id) : undefined;
+      if (clientes.some((x) => x.id !== item?.id && sinTildes(x.nombre) === sinTildes(nombre))) {
+        if (c.id) throw new Error("Ya existe otro cliente con ese nombre");
+        item = clientes.find((x) => sinTildes(x.nombre) === sinTildes(nombre));
+      }
+      if (!item) { asegurar("clientes", nombre); item = clientes.find((x) => x.nombre === nombre)!; }
+      if (c.id && item.nombre !== nombre) {
+        leer().c.forEach((x) => { if (x.cliente === item!.nombre) x.cliente = nombre; });
+        leer().dem.forEach((x) => { if (x.cliente === item!.nombre) x.cliente = nombre; });
+        leer().cons.forEach((x) => { if (x.cliente === item!.nombre) x.cliente = nombre; });
+        leer().p.forEach((x) => { if (x.cliente === item!.nombre) x.cliente = nombre; });
+        item.nombre = nombre;
+      }
+      item.activo = true;
+      item.licenciaNumero = c.licenciaNumero.trim();
+      item.licenciaVence = c.licenciaVence || null;
+      item.importadoras = [...new Set(c.importadoras.map((i) => asegurar("importadoras", i)))];
+      persistir();
+    },
     async productoLlevaCorte(id, valor) {
       const item = leer().cat.productos.find((x) => x.id === id);
       if (item) item.llevaCorte = valor;
@@ -268,6 +325,7 @@ export function repositorioDemo(): Repositorio {
     },
     async preventas() { return JSON.parse(JSON.stringify(leer().p)); },
     async guardarPreventa(e) {
+      aplicarOrigenes(e.origenes);
       const d = leer();
       let p = e.id ? preventa(e.id) : null;
       if (p && p.estado !== "revision") throw new Error("Esta preventa ya no se puede editar");
@@ -304,20 +362,22 @@ export function repositorioDemo(): Repositorio {
       Object.assign(p, { estado: "cancelada", motivo: motivo.trim(), canceladaPor: YO });
       persistir();
     },
-    async verificarPreventa(id) { const d = leer(); return verificarLocal(preventa(id), d.inh, saldos()); },
+    async verificarPreventa(id) { const d = leer(); return verificarLocal(preventa(id), d.inh, saldos(), d.cat.clientes); },
     async convertirPreventa(id, x) {
       const d = leer();
       const p = enRevision(id);
       if (p.creadoPorId === YO) throw new Error("Quien creó la preventa no puede darla por lista. Debe hacerlo otra persona.");
-      if (p.deudas.ok !== true || p.licencia.ok !== true) throw new Error("Faltan revisiones por dejar en orden (deudas y licencia sanitaria)");
+      if (p.deudas.ok !== true) throw new Error("Falta dejar en orden la revisión de deudas del cliente");
       if (!x.salida || !x.eta) throw new Error("Indica la fecha de salida y la ETA a Cuba");
       if (x.eta < x.salida) throw new Error("La ETA no puede ser anterior a la fecha de salida");
       const numeros = p.contenedores.map((c) => normalizarNumero(x.numeros[c.id] ?? "") || c.numero);
       if (numeros.some((n) => !n)) throw new Error("Faltan números de contenedor");
       const bl = x.bl.trim().toUpperCase() || p.bl;
       if (!bl) throw new Error("Falta el número de BL");
-      const v = verificarLocal({ ...p, contenedores: p.contenedores }, d.inh, saldos());
+      const v = verificarLocal({ ...p, contenedores: p.contenedores }, d.inh, saldos(), d.cat.clientes);
       if (v.inhem.some((i) => !i.ok)) throw new Error("Hay productos sin INHEM vigente");
+      if (v.licencia.estado === "vencida" || v.licencia.estado === "sin_registro") throw new Error("El cliente no tiene licencia sanitaria vigente. Actualízala en Catálogos, apartado Clientes");
+      if (!v.acreditado.ok) throw new Error("El cliente no está acreditado en esa importadora. Agrégalo en Catálogos, apartado Clientes");
       if (v.saldo.some((s) => s.estado === "bloqueado")) throw new Error("El cliente no tiene contenedores suficientes en su demanda. Registra una demanda nueva");
       await repo.guardarEnvio({
         id: null, bl, tipo: p.tipo, naviera: p.naviera, importadora: p.importadora, nacionalizadora: p.nacionalizadora, cliente: p.cliente,

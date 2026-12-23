@@ -8,8 +8,8 @@ import { Modal, Numero } from "./ui";
 
 type Clase = "precita" | "factura";
 
-export default function DialogoListo({ c, onCerrar, onConfirmar }: {
-  c: Contenedor; onCerrar: () => void; onConfirmar: (precita: File, factura: File) => Promise<void>;
+export default function DialogoListo({ bl, cs, onCerrar, onConfirmar }: {
+  bl: string; cs: Contenedor[]; onCerrar: () => void; onConfirmar: (precita: File, factura: File) => Promise<void>;
 }) {
   const [archivos, setArchivos] = useState<Record<Clase, File | null>>({ precita: null, factura: null });
   const [errores, setErrores] = useState<Record<Clase, string | null>>({ precita: null, factura: null });
@@ -57,7 +57,11 @@ export default function DialogoListo({ c, onCerrar, onConfirmar }: {
         </button>
       </>
     }>
-      <p className="resumen"><Numero n={c.numero} /> <span>{c.cliente}, {c.producto}</span></p>
+      <p className="resumen"><b>{bl}</b> <span>{cs[0]?.cliente}</span></p>
+      <p className="tenue">
+        {cs.length === 1 ? "Se adjunta al contenedor " : `Los mismos archivos se adjuntan a los ${cs.length} contenedores: `}
+        {cs.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Numero n={c.numero} /></span>)}.
+      </p>
       {campo("precita", "Pre-cita", "PDF, hasta 5 MB", "application/pdf")}
       {campo("factura", "Factura", "PDF, JPG o PNG, hasta 5 MB", "application/pdf,image/jpeg,image/png")}
       {error && <p className="aviso error" role="alert">{error}</p>}

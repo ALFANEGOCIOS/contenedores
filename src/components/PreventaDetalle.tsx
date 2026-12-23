@@ -134,12 +134,29 @@ export default function PreventaDetalle({ p, repo, miId, onCambio, onEditar, onE
         {esCreador && <p className="aviso info">La creaste tú. Las revisiones y el «Listo para enviar» los hace otra persona del equipo.</p>}
         <ul className="checks">
           {errorVer && <Fila estado="mal" titulo="No se pudo comprobar"><small>{errorVer}</small></Fila>}
-          {!ver && !errorVer && <Fila estado="pendiente" titulo="Comprobando INHEM y contenedores restantes…" />}
+          {!ver && !errorVer && <Fila estado="pendiente" titulo="Comprobando INHEM, contenedores restantes, licencia y acreditación…" />}
           {ver?.inhem.map((x) => (
             <Fila key={`${x.producto}|${x.marca}`} estado={x.ok ? "ok" : "mal"} titulo={`INHEM: ${nombreProducto({ ...x, corte: null })}`}>
               <small>{x.ok ? "Tiene registro vigente." : "No hay registro vigente. Regístralo en Catálogos, apartado INHEM."}</small>
             </Fila>
           ))}
+          {ver && <Fila estado={ver.acreditado.ok ? "ok" : "mal"} titulo={`Cliente acreditado en ${ver.acreditado.importadora}`}>
+            <small>
+              {ver.acreditado.ok ? "El cliente está acreditado en esta importadora."
+                : ver.acreditado.importadoras.length
+                  ? `No está acreditado aquí. Está acreditado en: ${ver.acreditado.importadoras.join(", ")}. Agrégalo en Catálogos, apartado Clientes.`
+                  : "El cliente no tiene importadoras registradas. Agrégalas en Catálogos, apartado Clientes."}
+            </small>
+          </Fila>}
+          {ver && <Fila estado={ver.licencia.estado === "vigente" ? "ok" : ver.licencia.estado === "por_vencer" ? "alerta" : "mal"} titulo="Licencia sanitaria del cliente">
+            <small>
+              {ver.licencia.estado === "sin_registro" ? "Falta registrar la fecha de vencimiento. Hazlo en Catálogos, apartado Clientes."
+                : ver.licencia.estado === "vencida" ? `Venció el ${fecha(ver.licencia.vence)}. Actualízala en Catálogos, apartado Clientes.`
+                : ver.licencia.estado === "por_vencer" ? `Vigente hasta el ${fecha(ver.licencia.vence)}: vence pronto, conviene renovarla.`
+                : `Vigente hasta el ${fecha(ver.licencia.vence)}.`}
+              {ver.licencia.numero ? ` Licencia ${ver.licencia.numero}.` : ""}
+            </small>
+          </Fila>}
           {ver?.saldo.map((x) => {
             const quedan = x.restante - x.solicitados;
             return (
@@ -156,8 +173,6 @@ export default function PreventaDetalle({ p, repo, miId, onCambio, onEditar, onE
           })}
           <RevisionManual titulo="Deudas del cliente en la importadora" ayuda="Confirma con la importadora que el cliente no tiene deudas pendientes."
             rev={p.deudas} bloqueada={esCreador} onMarcar={(ok, n) => hacer(() => repo.revisarPreventa(p.id, "deudas", ok, n))} />
-          <RevisionManual titulo="Licencia sanitaria vigente" ayuda="Confirma que el cliente tiene la licencia sanitaria vigente."
-            rev={p.licencia} bloqueada={esCreador} onMarcar={(ok, n) => hacer(() => repo.revisarPreventa(p.id, "licencia", ok, n))} />
         </ul>
         <button className="boton chico fantasma" onClick={() => comprobar()}><RefreshCw size={14} /> Volver a comprobar</button>
         {faltan.length > 0 && (
