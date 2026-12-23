@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { fecha, nombreProducto } from "@/lib/reglas";
-import type { Catalogos, Contenedor, EstadoPreventa, Preventa, PreventaEntrada, Repositorio, Revision } from "@/lib/types";
+import type { Catalogos, Contenedor, Documento, EstadoPreventa, Preventa, PreventaEntrada, Repositorio, Revision } from "@/lib/types";
 import FormularioPreventa from "./FormularioPreventa";
 import PreventaDetalle from "./PreventaDetalle";
 import { Tipo } from "./ui";
@@ -23,25 +23,30 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
   onEnvioCreado: () => Promise<void>; avisar: (m: string, error?: boolean) => void;
 }) {
   const [lista, setLista] = useState<Preventa[] | null>(null);
+  const [docs, setDocs] = useState<Documento[]>([]);
   const [error, setError] = useState("");
   const [pestana, setPestana] = useState<EstadoPreventa>("revision");
   const [abierta, setAbierta] = useState<string | null>(null);
   const [formulario, setFormulario] = useState<{ preventa: Preventa | null } | null>(null);
 
   const cargar = useCallback(async () => {
-    try { setLista(await repo.preventas()); setError(""); } catch (e) { setError((e as Error).message); }
+    try { const [l, d] = await Promise.all([repo.preventas(), repo.documentosPreventa().catch(() => [])]); setLista(l); setDocs(d); setError(""); } catch (e) { setError((e as Error).message); }
   }, [repo]);
   useEffect(() => { cargar(); }, [cargar]);
 
   const visibles = useMemo(() => (lista ?? []).filter((p) => p.estado === pestana), [lista, pestana]);
   const cuenta = (e: EstadoPreventa) => (lista ?? []).filter((p) => p.estado === e).length;
+  const docsDe = (id: string) => docs.filter((d) => d.envioId === id && !d.quitado).length;
   const actual = lista?.find((p) => p.id === abierta) ?? null;
 
-  async function guardar(e: PreventaEntrada) {
-    await repo.guardarPreventa(e);
+  async function guardar(e: PreventaEntrada, archivos: File[]) {
+    const id = await repo.guardarPreventa(e);
+    const fallidos: string[] = [];
+    for (const f of archivos) await repo.subirDocumentoPreventa(id, f).catch(() => fallidos.push(f.name));
     setFormulario(null);
     await Promise.all([cargar(), onEnvioCreado()]); // también refresca los catálogos: la preventa pudo crear nombres nuevos
-    avisar(e.id ? "Preventa actualizada." : "Preventa creada. Otra persona debe revisarla.");
+    if (fallidos.length) avisar(`La preventa se guardó, pero no se pudo subir: ${fallidos.join(", ")}. Súbelo desde el detalle de la preventa.`, true);
+    else avisar(e.id ? "Preventa actualizada." : "Preventa creada. Otra persona debe revisarla.");
   }
 
   return (
@@ -74,7 +79,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
                     {p.contenedores.length} {p.contenedores.length === 1 ? "contenedor" : "contenedores"}: {[...new Set(p.contenedores.map((c) => nombreProducto(c)))].slice(0, 2).join(" · ")}
                     {new Set(p.contenedores.map((c) => nombreProducto(c))).size > 2 ? "…" : ""}
                   </span>
-                  <span className="meta">{p.bl ?? "Sin BL"} · {p.importadora} · creada por {p.creadoPor}, {fecha(p.creadoEn)}</span>
+                  <span className="meta">{p.bl ?? "Sin BL"} · {p.importadora} · creada por {p.creadoPor}, {fecha(p.creadoEn)}{docsDe(p.id) > 0 && ` · ${docsDe(p.id)} ${docsDe(p.id) === 1 ? "documento" : "documentos"}`}</span>
                   {p.estado === "revision" && <span className="chips">{chip("Deudas", p.deudas)}</span>}
                   {p.estado === "enviada" && <span className="meta">Revisada por {p.revisadoPor}. Salida {fecha(p.salida)}, ETA {fecha(p.eta)}</span>}
                   {p.estado === "cancelada" && <span className="meta">Cancelada por {p.canceladaPor}: {p.motivo}</span>}
@@ -86,7 +91,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
       </section>
 
       {actual && (
-        <PreventaDetalle key={actual.id} p={actual} repo={repo} miId={miId} onCambio={cargar} avisar={avisar}
+        <PreventaDetalle key={actual.id} p={actual} docs={docs.filter((d) => d.envioId === actual.id)} repo={repo} miId={miId} onCambio={cargar} avisar={avisar}
           onEditar={() => setFormulario({ preventa: actual })} onCerrar={() => setAbierta(null)}
           onEnviada={async (bl) => { setAbierta(null); setPestana("enviada"); await Promise.all([cargar(), onEnvioCreado()]); avisar(`Preventa enviada. El BL ${bl} ya está en Envíos.`); }} />
       )}

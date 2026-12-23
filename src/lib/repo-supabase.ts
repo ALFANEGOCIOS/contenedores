@@ -213,7 +213,7 @@ export function repositorioSupabase(): Repositorio {
     },
     async guardarPreventa(e) {
       await registrarOrigenes(e.origenes);
-      const { error } = await sb.rpc("guardar_preventa", {
+      const { data, error } = await sb.rpc("guardar_preventa", {
         p: {
           id: e.id, bl: e.bl.trim().toUpperCase(), tipo: e.tipo, naviera: e.naviera.trim(), importadora: e.importadora.trim(),
           nacionalizadora: e.nacionalizadora.trim(), cliente: e.cliente.trim(), notas: e.notas.trim(),
@@ -222,6 +222,27 @@ export function repositorioSupabase(): Repositorio {
           })),
         },
       });
+      fallo(error);
+      return data as string;
+    },
+    async documentosPreventa() {
+      const { data, error } = await sb.from("preventa_documentos_legibles").select("*").order("subido_en").limit(PAGINA);
+      if (error) return []; // sin la migración de documentos de preventa la tabla no existe: simplemente no hay documentos
+      return (data ?? []).map((r): Documento => ({
+        id: r.id, envioId: r.preventa_id, contenedorId: null, nombre: r.nombre, path: r.path,
+        tamano: r.tamano, subidoPor: r.subido_por ?? "", subidoEn: r.subido_en, quitado: r.quitado,
+      }));
+    },
+    async subirDocumentoPreventa(preventaId, archivo) {
+      const ext = extension(archivo.name);
+      const path = `preventas/${preventaId}/${crypto.randomUUID()}.${ext}`;
+      const subida = await sb.storage.from(ADJUNTOS).upload(path, archivo, { contentType: TIPOS_DOCUMENTO[ext] });
+      fallo(subida.error);
+      const { error } = await sb.rpc("registrar_documento_preventa", { p_preventa: preventaId, p_nombre: archivo.name, p_path: path, p_tamano: archivo.size });
+      fallo(error);
+    },
+    async quitarDocumentoPreventa(id, quitado) {
+      const { error } = await sb.rpc("quitar_documento_preventa", { p_id: id, p_quitado: quitado });
       fallo(error);
     },
     async revisarPreventa(id, rev, ok, nota) {

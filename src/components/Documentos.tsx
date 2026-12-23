@@ -44,9 +44,12 @@ export function Pendientes({ archivos, onQuitar }: { archivos: File[]; onQuitar:
 }
 
 /** Documentos ya guardados, con subida inmediata. */
-export default function Documentos({ titulo, docs, fijos = [], envioId, contenedorId, repo, onCambio, onError }: {
+export default function Documentos({ titulo, docs, fijos = [], envioId, contenedorId, repo, onCambio, onError, alSubir, alQuitar, soloLectura = false, vacio }: {
   titulo: string; fijos?: { nombre: string; path: string }[]; docs: Documento[]; envioId: string; contenedorId: string | null;
   repo: Repositorio; onCambio: () => Promise<void>; onError: (m: string) => void;
+  /** Para documentos que no son de un envío (los de una preventa). */
+  alSubir?: (f: File) => Promise<void>; alQuitar?: (id: string, quitado: boolean) => Promise<void>;
+  soloLectura?: boolean; vacio?: string;
 }) {
   const [ocupado, setOcupado] = useState(false);
   const [enlace, setEnlace] = useState<{ id: string; url: string } | null>(null);
@@ -57,18 +60,18 @@ export default function Documentos({ titulo, docs, fijos = [], envioId, contened
   async function subir(archivos: File[]) {
     setOcupado(true);
     const fallidos: string[] = [];
-    for (const f of archivos) await repo.subirDocumento(envioId, contenedorId, f).catch(() => fallidos.push(f.name));
+    for (const f of archivos) await (alSubir ? alSubir(f) : repo.subirDocumento(envioId, contenedorId, f)).catch(() => fallidos.push(f.name));
     await onCambio().catch(() => {});
     setOcupado(false);
     if (fallidos.length) onError(`No se pudo subir: ${fallidos.join(", ")}. Revisa la conexión y vuelve a intentarlo.`);
   }
   const abrirFijo = (f: { nombre: string; path: string }) => repo.urlArchivo(f.path).then((url) => setEnlace({ id: f.path, url })).catch((e) => onError(e.message));
-  const marcar = (d: Documento, quitado: boolean) => repo.quitarDocumento(d.id, quitado).then(onCambio).catch((e) => onError(e.message));
+  const marcar = (d: Documento, quitado: boolean) => (alQuitar ? alQuitar(d.id, quitado) : repo.quitarDocumento(d.id, quitado)).then(onCambio).catch((e) => onError(e.message));
   const abrir = (d: Documento) => repo.urlDocumento(d.path).then((url) => setEnlace({ id: d.id, url })).catch((e) => onError(e.message));
 
   return (
     <section>
-      <h4>{titulo}</h4>
+      {titulo && <h4>{titulo}</h4>}
       {(activos.length > 0 || fijos.length > 0) && (
         <ul className="lista-docs">
           {fijos.map((f) => (
@@ -91,13 +94,14 @@ export default function Documentos({ titulo, docs, fijos = [], envioId, contened
                   : <button type="button" className="nombre-doc" onClick={() => abrir(d)}>{d.nombre}</button>}
                 <small>{peso(d.tamano)}, {fecha(d.subidoEn)}, {d.subidoPor}</small>
               </span>
-              <button type="button" className="icono" aria-label={`Quitar ${d.nombre}`} onClick={() => marcar(d, true)}><X size={16} /></button>
+              {!soloLectura && <button type="button" className="icono" aria-label={`Quitar ${d.nombre}`} onClick={() => marcar(d, true)}><X size={16} /></button>}
             </li>
           ))}
         </ul>
       )}
-      <Adjuntar etiqueta="Subir archivos" ocupado={ocupado} onElegir={subir} />
-      {quitados.length > 0 && (
+      {activos.length === 0 && fijos.length === 0 && vacio && <p className="tenue">{vacio}</p>}
+      {!soloLectura && <Adjuntar etiqueta="Subir archivos" ocupado={ocupado} onElegir={subir} />}
+      {!soloLectura && quitados.length > 0 && (
         <>
           <button type="button" className="ver-quitados" onClick={() => setVerQuitados(!verQuitados)}>Quitados ({quitados.length})</button>
           {verQuitados && (

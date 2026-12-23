@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, CircleAlert, CircleDashed, Pencil, RefreshCw, X } from "lucide-react";
 import { RESERVA, fecha, fechaHora, hoyIso, nombreProducto, normalizarNumero, pendientesPreventa } from "@/lib/reglas";
-import type { Preventa, Repositorio, Revision, VerificacionPreventa } from "@/lib/types";
+import type { Documento, Preventa, Repositorio, Revision, VerificacionPreventa } from "@/lib/types";
+import CampoFecha from "./CampoFecha";
+import Documentos from "./Documentos";
 import { Modal, Tipo } from "./ui";
 
 type Estado = "ok" | "mal" | "alerta" | "pendiente";
@@ -55,8 +57,8 @@ function RevisionManual({ titulo, ayuda, rev, bloqueada, onMarcar }: {
   );
 }
 
-export default function PreventaDetalle({ p, repo, miId, onCambio, onEditar, onEnviada, onCerrar, avisar }: {
-  p: Preventa; repo: Repositorio; miId: string; onCambio: () => Promise<void>; onEditar: () => void;
+export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEditar, onEnviada, onCerrar, avisar }: {
+  p: Preventa; docs: Documento[]; repo: Repositorio; miId: string; onCambio: () => Promise<void>; onEditar: () => void;
   onEnviada: (bl: string) => Promise<void>; onCerrar: () => void; avisar: (m: string, error?: boolean) => void;
 }) {
   const [ver, setVer] = useState<VerificacionPreventa | null>(null);
@@ -128,6 +130,12 @@ export default function PreventaDetalle({ p, repo, miId, onCambio, onEditar, onE
           <li key={c.id}><span>{nombreProducto(c)}</span><small>{c.numero ?? "Número pendiente"}</small></li>
         ))}
       </ul>
+
+      <h3>Packing List y documentos</h3>
+      <p className="tenue">{enRevision ? "Quien crea la preventa sube aquí el Packing List y lo que tenga; quien revisa lo abre y lo comprueba antes del envío. Pasan al envío al enviarla." : "Los documentos de esta preventa."}</p>
+      <Documentos titulo="" docs={docs} envioId={p.id} contenedorId={null} repo={repo} onCambio={onCambio} onError={(m) => avisar(m, true)}
+        alSubir={(f) => repo.subirDocumentoPreventa(p.id, f)} alQuitar={(id, q) => repo.quitarDocumentoPreventa(id, q)}
+        soloLectura={!enRevision} vacio="Todavía no se ha subido ningún documento." />
 
       {enRevision && (<>
         <h3>Verificaciones</h3>
@@ -234,8 +242,8 @@ function EnviarPreventa({ p, repo, onCerrar, onEnviada }: { p: Preventa; repo: R
       <form id="enviar-preventa" onSubmit={enviar} onChange={() => setError("")} noValidate>
         <p className="tenue">La preventa pasa a Envíos con estado «Enviado» y se descuentan los contenedores de la demanda del cliente.</p>
         <div className="rejilla dos">
-          <label className="campo"><span>Fecha de salida</span><input type="date" value={salida} onChange={(e) => setSalida(e.target.value)} /></label>
-          <label className="campo"><span>ETA a Cuba</span><input type="date" value={eta} min={salida} onChange={(e) => setEta(e.target.value)} /></label>
+          <CampoFecha etiqueta="Fecha de salida" valor={salida} onCambio={setSalida} />
+          <CampoFecha etiqueta="ETA a Cuba" valor={eta} min={salida} onCambio={setEta} />
           {!p.bl && <label className="campo entera"><span>Número de BL</span><input value={bl} autoCapitalize="characters" autoComplete="off" onChange={(e) => setBl(e.target.value.toUpperCase())} /></label>}
           {sinNumero.map((c) => (
             <label className="campo entera" key={c.id}><span>Número del contenedor: {nombreProducto(c)}</span>

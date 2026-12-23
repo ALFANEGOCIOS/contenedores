@@ -426,3 +426,21 @@ fieldset.campo { border: 0; padding: 0; margin: 0; }
   .tabla-clientes td[data-etiqueta]::before { content: attr(data-etiqueta); display: block; font-size: 12px; font-weight: 600; color: var(--tenue); margin-bottom: 2px; }
   .tabla-clientes .acciones { justify-content: flex-start; }
 }
+
+/* Selector de fecha con calendario */
+.campo-fecha { position: relative; }
+.entrada-fecha { display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--linea); border-radius: var(--r); background: var(--panel); text-align: left; cursor: pointer; font-weight: 500; }
+.entrada-fecha.vacia { color: var(--tenue); font-weight: 400; }
+.entrada-fecha[aria-expanded="true"] { border-color: var(--enviado); }
+.calendario { margin-top: 4px; padding: 10px; border: 1px solid var(--linea); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 18px rgba(16, 34, 46, 0.12); max-width: 320px; }
+.cal-cabeza { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-cabeza b { text-transform: capitalize; }
+.cal-rejilla { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.cal-dia-semana { font-size: 12px; font-weight: 600; color: var(--tenue); padding: 4px 0; }
+.cal-dia { height: 36px; border: 1px solid transparent; border-radius: 7px; background: none; cursor: pointer; font-weight: 500; }
+.cal-dia:hover:not(:disabled) { background: var(--suave); }
+.cal-dia:disabled { color: var(--linea); cursor: not-allowed; }
+.cal-dia.hoy { border-color: var(--tenue); }
+.cal-dia.elegido { background: var(--tinta); color: #fff; border-color: var(--tinta); }
+.cal-pie { display: flex; gap: 6px; justify-content: space-between; margin-top: 8px; }
+@media (max-width: 720px) { .entrada-fecha { height: 42px; } .cal-dia { height: 42px; } .calendario { max-width: none; } }

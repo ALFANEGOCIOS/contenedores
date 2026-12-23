@@ -5,6 +5,7 @@ import { TIPOS, digitoCorrecto, erroresEnvio, formatoValido, llevaCorte, marcasD
 import type { Catalogos, Contenedor, Documento, EnvioEntrada, ItemCatalogo, Lista } from "@/lib/types";
 import { Adjuntar, Pendientes } from "./Documentos";
 import { Modal } from "./ui";
+import CampoFecha from "./CampoFecha";
 import SelectConOtro from "./SelectConOtro";
 import { ListaPaises } from "./ui";
 
@@ -143,8 +144,8 @@ export default function FormularioEnvio({ envioId, contenedores, pares, document
           {catalogo("cliente", "clientes", "Cliente")}
           {catalogo("importadora", "importadoras", "Importadora")}
           {catalogo("nacionalizadora", "nacionalizadoras", "Empresa que nacionaliza")}
-          <label className="campo"><span>ETA Cuba</span><input type="date" value={datos.eta} onChange={(e) => poner("eta", e.target.value)} /></label>
-          <label className="campo"><span>Entrega de documentos (opcional)</span><input type="date" value={datos.entregaDocumentos} onChange={(e) => poner("entregaDocumentos", e.target.value)} /></label>
+          <CampoFecha etiqueta="ETA Cuba" valor={datos.eta} onCambio={(v) => poner("eta", v)} />
+          <CampoFecha etiqueta="Entrega de documentos (opcional)" valor={datos.entregaDocumentos} opcional onCambio={(v) => poner("entregaDocumentos", v)} />
           <div className="campo doble">
             <span>Documentos del envío (opcional)</span>
             <Adjuntar etiqueta="Subir documentos del envío" onElegir={(a) => setDelEnvio((x) => [...x, ...a])} />

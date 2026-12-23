@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Pencil, Plus, Search } from "lucide-react";
 import { estadoLicencia, fecha, sinTildes } from "@/lib/reglas";
 import type { Catalogos, ClienteEntrada, EstadoLicencia, ItemCatalogo, Repositorio } from "@/lib/types";
+import CampoFecha from "./CampoFecha";
 import { Modal } from "./ui";
 
 const ETIQUETA: Record<EstadoLicencia, string> = { vigente: "Vigente", por_vencer: "Por vencer", vencida: "Vencida", sin_registro: "Sin registrar" };
@@ -110,7 +111,7 @@ function FormularioCliente({ inicial, catalogos, onCerrar, onGuardar }: {
         <div className="rejilla">
           <label className="campo entera"><span>Nombre del cliente</span><input value={c.nombre} autoComplete="off" onChange={(e) => setC({ ...c, nombre: e.target.value })} /></label>
           <label className="campo"><span>Licencia sanitaria: número (opcional)</span><input value={c.licenciaNumero} autoComplete="off" onChange={(e) => setC({ ...c, licenciaNumero: e.target.value })} /></label>
-          <label className="campo"><span>Vence el</span><input type="date" value={c.licenciaVence} onChange={(e) => setC({ ...c, licenciaVence: e.target.value })} /></label>
+          <CampoFecha etiqueta="Vence el" valor={c.licenciaVence} opcional onCambio={(v) => setC({ ...c, licenciaVence: v })} />
         </div>
         <fieldset className="campo importadoras-cliente">
           <legend>Importadoras donde está acreditado</legend>

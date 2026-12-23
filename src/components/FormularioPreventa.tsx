@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { TIPOS, digitoCorrecto, erroresPreventa, formatoValido, llevaCorte, marcasDe, normalizarNumero, paresDe, productosDeMarca, sinTildes } from "@/lib/reglas";
 import type { Catalogos, Contenedor, ItemCatalogo, Lista, Preventa, PreventaEntrada } from "@/lib/types";
 import { Modal } from "./ui";
+import { Adjuntar, Pendientes } from "./Documentos";
 import SelectConOtro from "./SelectConOtro";
 import { ListaPaises } from "./ui";
 
@@ -15,7 +16,7 @@ const existente = (v: ItemCatalogo[], nombre: string) => v.find((x) => sinTildes
 /** Una preventa lleva lo mismo que un envío, salvo lo que solo se sabe al enviarla: ETA, fecha de salida y, si aún no existen, el BL y los números. */
 export default function FormularioPreventa({ preventa, preventas, contenedores, catalogos, onCerrar, onGuardar }: {
   preventa: Preventa | null; preventas: Preventa[]; contenedores: Contenedor[]; catalogos: Catalogos;
-  onCerrar: () => void; onGuardar: (e: PreventaEntrada) => Promise<void>;
+  onCerrar: () => void; onGuardar: (e: PreventaEntrada, archivos: File[]) => Promise<void>;
 }) {
   const [inicial] = useState(() => ({
     datos: {
@@ -29,11 +30,12 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
   const pares = useMemo(() => paresDe(contenedores, preventas), [contenedores, preventas]);
   const [datos, setDatos] = useState(inicial.datos);
   const [filas, setFilas] = useState(inicial.filas);
+  const [archivos, setArchivos] = useState<File[]>([]);
   const [origenes, setOrigenes] = useState<Record<string, string>>({});
   const [errores, setErrores] = useState<string[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [confirmarSalida, setConfirmarSalida] = useState(false);
-  const cambiado = JSON.stringify([datos, filas]) !== JSON.stringify([inicial.datos, inicial.filas]);
+  const cambiado = archivos.length > 0 || JSON.stringify([datos, filas]) !== JSON.stringify([inicial.datos, inicial.filas]);
   const cerrar = () => (cambiado ? setConfirmarSalida(true) : onCerrar());
 
   const poner = (campo: keyof typeof datos, v: string) => setDatos((d) => ({ ...d, [campo]: v }));
@@ -73,7 +75,7 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
     setErrores(problemas);
     if (problemas.length) return;
     setGuardando(true);
-    try { await onGuardar(entrada); } catch (e) { setErrores([(e as Error).message]); setGuardando(false); }
+    try { await onGuardar(entrada, archivos); } catch (e) { setErrores([(e as Error).message]); setGuardando(false); }
   }
 
   const catalogo = (campo: "naviera" | "importadora" | "nacionalizadora" | "cliente", lista: Lista, etiqueta: string) => {
@@ -172,6 +174,10 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
           );
         })}
         <button type="button" className="boton" onClick={() => setFilas((f) => [...f, fila(f[f.length - 1]?.producto, f[f.length - 1]?.marca)])}><Plus size={16} /> Agregar contenedor</button>
+        <h3>Packing List y documentos (opcional)</h3>
+        <p className="tenue">Sube ahora el Packing List y los documentos que tengas, para que quien revise la preventa pueda comprobarlos antes del envío. También se pueden subir después, desde el detalle.</p>
+        <Adjuntar etiqueta="Subir Packing List y documentos" onElegir={(f) => setArchivos((a) => [...a, ...f])} />
+        <Pendientes archivos={archivos} onQuitar={(i) => setArchivos((a) => a.filter((_, k) => k !== i))} />
         {errores.length > 0 && (
           <div className="aviso error" role="alert">
             <b>No se guardó. Corrige esto:</b>

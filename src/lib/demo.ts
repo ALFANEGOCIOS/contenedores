@@ -13,7 +13,7 @@ const iso = (dias: number) => {
 interface Consumo { cliente: string; producto: string; cantidad: number; preventaId: string }
 interface Datos {
   c: Contenedor[]; h: Record<string, CambioEstado[]>; d: Documento[]; cat: Catalogos;
-  p: Preventa[]; inh: Inhem[]; dem: Demanda[]; cons: Consumo[];
+  p: Preventa[]; pd: Documento[]; inh: Inhem[]; dem: Demanda[]; cons: Consumo[];
 }
 const SIN_REVISAR = { ok: null, nota: "", por: "", en: null };
 
@@ -64,7 +64,7 @@ function semilla(): Datos {
     ],
   };
   return {
-    c, h, d: [], p: [preventaEjemplo], cons: [],
+    c, h, d: [], p: [preventaEjemplo], pd: [], cons: [],
     inh: [inhem("Pollo", null, "propio", null, "2024-03-10"), inhem("Aceite vegetal", null, "importadora", "MERCOTEX", "2023-09-01"), inhem("SODA RITZ", null, "propio", null, "2020-05-01")],
     dem: [demanda("LA PALMA", "Pollo", 12, "Orden de compra de diciembre"), demanda("BRISAMAR", "Aceite vegetal", 6, ""), demanda("LORKIN", "SODA RITZ", 20, "")],
     cat: {
@@ -83,7 +83,7 @@ function semilla(): Datos {
   };
 }
 
-const CLAVE = "contenedores-demo-v6";
+const CLAVE = "contenedores-demo-v7";
 
 export function repositorioDemo(): Repositorio {
   let datos: Datos | null = null;
@@ -324,6 +324,19 @@ export function repositorioDemo(): Repositorio {
       persistir();
     },
     async preventas() { return JSON.parse(JSON.stringify(leer().p)); },
+    async documentosPreventa() { return (leer().pd ?? []).map((x) => ({ ...x })); },
+    async subirDocumentoPreventa(preventaId, archivo) {
+      const p = enRevision(preventaId);
+      const path = `demo/${crypto.randomUUID()}`;
+      archivos.set(path, URL.createObjectURL(archivo));
+      (leer().pd ??= []).push({ id: crypto.randomUUID(), envioId: p.id, contenedorId: null, nombre: archivo.name, path, tamano: archivo.size, subidoPor: YO, subidoEn: new Date().toISOString(), quitado: false });
+      persistir();
+    },
+    async quitarDocumentoPreventa(id, quitado) {
+      const doc = (leer().pd ?? []).find((x) => x.id === id);
+      if (doc) { enRevision(doc.envioId); doc.quitado = quitado; }
+      persistir();
+    },
     async guardarPreventa(e) {
       aplicarOrigenes(e.origenes);
       const d = leer();
@@ -348,6 +361,7 @@ export function repositorioDemo(): Repositorio {
         d.p.unshift(p);
       }
       persistir();
+      return p.id;
     },
     async revisarPreventa(id, revision, ok, nota) {
       const p = enRevision(id);
@@ -385,6 +399,8 @@ export function repositorioDemo(): Repositorio {
         contenedores: p.contenedores.map((c, i) => ({ id: null, numero: numeros[i]!, producto: c.producto, marca: c.marca, corte: c.corte ?? "" })),
       });
       const envioId = d.c.find((c) => c.bl === bl)!.envioId;
+      // El Packing List y demás documentos pasan a los documentos del envío.
+      (d.pd ?? []).filter((x) => x.envioId === id).forEach((x) => d.d.push({ ...x, id: crypto.randomUUID(), envioId }));
       v.saldo.forEach((s) => d.cons.push({ cliente: p.cliente, producto: s.producto, cantidad: s.solicitados, preventaId: id }));
       Object.assign(p, { estado: "enviada", bl, salida: x.salida, eta: x.eta, envioId, revisadoPor: YO, revisadoEn: new Date().toISOString() });
       p.contenedores.forEach((c, i) => (c.numero = numeros[i]));

@@ -95,3 +95,13 @@ Una venta se registra antes de confirmarla y se comprueba antes de enviar desde 
 
 - Carga inicial desde el Excel «REPORTE LOGISTICA» (hace falta el archivo).
 - Probar contra un proyecto Supabase real.
+
+## Packing List en las preventas
+
+Quien crea una preventa puede subir el **Packing List** y los demás documentos (PDF, JPG, PNG, máx. 5 MB) al crearla o más tarde desde el detalle. Quien revisa los ve y los abre en el detalle. Son opcionales y no bloquean «Listo para enviar». Solo se pueden añadir o quitar mientras la preventa está en revisión. Al pasar a Envíos se copian a los documentos del envío.
+
+**Migración nueva:** `supabase/migracion-documentos-preventa.sql`. Se ejecuta DESPUÉS de `migracion-preventas.sql` y `migracion-clientes.sql`. Es aditiva y va en una transacción (tabla `preventa_documentos`, dos funciones y reemplazo de `convertir_preventa`). Sin ella, subir un documento a una preventa da error.
+
+## Selector de fecha
+
+ETA Cuba, Entrega de documentos, fecha de salida, ETA a Cuba (al marcar «Listo para enviar»), vencimiento de la licencia y fecha de registro INHEM usan un calendario en español (semana desde el lunes) con «Hoy» y «Quitar fecha». Los filtros de ETA desde/hasta de la lista siguen siendo el selector nativo.

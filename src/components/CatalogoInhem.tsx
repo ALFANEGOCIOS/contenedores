@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { fecha, hoyIso, inhemVigente } from "@/lib/reglas";
+import CampoFecha from "./CampoFecha";
 import type { Catalogos, Inhem, InhemEntrada, Repositorio } from "@/lib/types";
 
 const VACIO: InhemEntrada = { id: null, producto: "", marca: "", titular: "propio", importadora: "", numero: "", registradoEn: "" };
@@ -43,7 +44,7 @@ export default function CatalogoInhem({ repo, catalogos, onError, onCambio }: { 
           </div>
         </fieldset>
         {form.titular === "importadora" && <label className="campo"><span>Importadora</span><input list="dli-i" value={form.importadora} autoComplete="off" onChange={(e) => poner("importadora", e.target.value)} /></label>}
-        <label className="campo"><span>Fecha de registro</span><input type="date" max={hoyIso()} value={form.registradoEn} onChange={(e) => poner("registradoEn", e.target.value)} /></label>
+        <CampoFecha etiqueta="Fecha de registro" max={hoyIso()} valor={form.registradoEn} onCambio={(v) => poner("registradoEn", v)} />
         <label className="campo"><span>Número (opcional)</span><input value={form.numero} autoComplete="off" onChange={(e) => poner("numero", e.target.value)} /></label>
         <div className="botones-form">
           <button className="boton principal">{editando ? "Guardar cambios" : "Agregar INHEM"}</button>

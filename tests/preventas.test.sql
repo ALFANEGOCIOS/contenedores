@@ -43,8 +43,20 @@ select guardar_cliente('{"nombre":"la palma","licencia_numero":"LS-1","licencia_
 select pg_temp.fallo(format('select convertir_preventa(%L, current_date, current_date + 20, ''BL-1'', %L)', :'p1', :'nums'), 'acreditado');
 select guardar_cliente('{"nombre":"la palma","licencia_numero":"LS-1","licencia_vence":"2099-01-01","importadoras":["MERCOTEX","ALIMPORT"]}');
 select (verificar_preventa(:'p1')->'acreditado'->>'ok')::boolean as acreditado_ok;
+-- Packing List: se sube a la preventa y pasa al envío al convertirla
+select pg_temp.fallo(format('select registrar_documento_preventa(%L, ''packing.pdf'', ''preventas/%s/a.pdf'', 10)', :'p1', :'p1'), 'no llegó a subirse');
+insert into storage.objects values ('adjuntos', 'preventas/' || :'p1' || '/a.pdf'), ('adjuntos', 'preventas/' || :'p1' || '/b.pdf');
+select pg_temp.fallo(format('select registrar_documento_preventa(%L, ''x.pdf'', ''otra/%s/a.pdf'', 10)', :'p1', :'p1'), 'no llegó a subirse');
+select registrar_documento_preventa(:'p1', 'packing.pdf', 'preventas/' || :'p1' || '/a.pdf', 10);
+select registrar_documento_preventa(:'p1', 'otro.pdf', 'preventas/' || :'p1' || '/b.pdf', 20);
+select id as doc_b from preventa_documentos where nombre = 'otro.pdf' \gset
+select quitar_documento_preventa(:'doc_b', true);
+select (select count(*) from preventa_documentos_legibles where preventa_id = :'p1') = 2 as dos_documentos_en_la_preventa;
 select convertir_preventa(:'p1', current_date, current_date + 20, 'bl-1', :'nums') as envio1 \gset
 select count(*) = 2 as envio_con_2_contenedores from contenedores where envio_id = :'envio1';
+select count(*) = 2 and count(*) filter (where quitado) = 1 as documentos_pasan_al_envio from documentos where envio_id = :'envio1';
+select pg_temp.fallo(format('select registrar_documento_preventa(%L, ''tarde.pdf'', ''preventas/%s/a.pdf'', 10)', :'p1', :'p1'), 'ya no admite');
+select pg_temp.fallo(format('select quitar_documento_preventa(%L, false)', :'doc_b'), 'ya no está en revisión');
 select (select restante from saldo_demandas) = 6 as restan_6;
 select (estado = 'enviada' and revisado_por is not null and envio_id = :'envio1' and bl = 'BL-1') as preventa_enviada from preventas where id = :'p1';
 select pg_temp.fallo(format('select convertir_preventa(%L, current_date, current_date + 20, ''BL-1'', %L)', :'p1', :'nums'), 'ya no está en revisión');
@@ -105,5 +117,6 @@ select pg_temp.fallo('update preventas set estado = ''enviada''', 'permission de
 select pg_temp.fallo('insert into demandas (cliente_id, producto_id, cantidad) values (1, 1, 99)', 'permission denied');
 reset role; set role anon;
 select pg_temp.fallo('select * from preventas', 'permission denied');
+select pg_temp.fallo('select * from preventa_documentos', 'permission denied');
 select pg_temp.fallo('select verificar_preventa(gen_random_uuid())', 'permission denied');
 \echo PREVENTAS BIEN

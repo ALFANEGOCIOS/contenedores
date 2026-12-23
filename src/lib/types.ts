@@ -203,7 +203,11 @@ export interface Repositorio {
   ponerOrigenProducto(id: string, origen: string): Promise<void>;
   guardarCliente(c: ClienteEntrada): Promise<void>;
   preventas(): Promise<Preventa[]>;
-  guardarPreventa(e: PreventaEntrada): Promise<void>;
+  /** Devuelve el id de la preventa guardada. */
+  guardarPreventa(e: PreventaEntrada): Promise<string>;
+  documentosPreventa(): Promise<Documento[]>;
+  subirDocumentoPreventa(preventaId: string, archivo: File): Promise<void>;
+  quitarDocumentoPreventa(id: string, quitado: boolean): Promise<void>;
   revisarPreventa(id: string, revision: "deudas" | "licencia", ok: boolean | null, nota: string): Promise<void>;
   cancelarPreventa(id: string, motivo: string): Promise<void>;
   convertirPreventa(id: string, datos: ConversionDatos): Promise<void>;
