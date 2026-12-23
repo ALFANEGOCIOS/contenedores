@@ -76,15 +76,24 @@ export function repositorioSupabase(): Repositorio {
       // Acreditaciones cliente-importadora. Si aún no se aplicó migracion-clientes.sql, la tabla no existe y se deja vacío.
       const acreditaciones = await sb.from("cliente_importadoras").select("cliente_id, importadora_id").limit(PAGINA)
         .then((r) => (r.error ? [] : r.data ?? []));
+      // Marcas de cada producto. Si aún no se aplicó migracion-producto-marcas.sql, la tabla no existe y se deja vacío.
+      const vinculos = await sb.from("producto_marcas").select("producto_id, marca_id").limit(PAGINA)
+        .then((r) => (r.error ? [] : r.data ?? []));
       await Promise.all(LISTAS.map(async (lista) => {
         const { data, error } = await sb.from(lista).select("*").order("nombre");
         fallo(error);
         cat[lista] = (data ?? []).map((x) => ({
           id: String(x.id), nombre: x.nombre, activo: x.activo,
-          ...(lista === "productos" ? { llevaCorte: x.lleva_corte, origen: x.origen ?? "" } : {}),
+          ...(lista === "productos" ? { llevaCorte: x.lleva_corte, origen: x.origen ?? "", marcas: [] as { id: string; nombre: string }[] } : {}),
           ...(lista === "clientes" ? { licenciaNumero: x.licencia_numero ?? "", licenciaVence: x.licencia_vence ?? null, importadoras: [] as string[] } : {}),
         }));
       }));
+      const marcaPorId = new Map(cat.marcas.map((m) => [m.id, m.nombre]));
+      for (const v of vinculos) {
+        const producto = cat.productos.find((p) => p.id === String(v.producto_id));
+        const nombre = marcaPorId.get(String(v.marca_id));
+        if (producto && nombre) producto.marcas = [...(producto.marcas ?? []), { id: String(v.marca_id), nombre }];
+      }
       const nombreImp = new Map(cat.importadoras.map((i) => [i.id, i.nombre]));
       for (const a of acreditaciones) {
         const cliente = cat.clientes.find((c) => c.id === String(a.cliente_id));
@@ -272,6 +281,14 @@ export function repositorioSupabase(): Repositorio {
     },
     async ponerOrigenProducto(id, origen) {
       const { error } = await sb.rpc("poner_origen_producto", { p_id: Number(id), p_origen: origen.trim() });
+      fallo(error);
+    },
+    async agregarMarcaProducto(productoId, marca) {
+      const { error } = await sb.rpc("agregar_marca_producto", { p_producto: Number(productoId), p_marca: marca.trim() });
+      fallo(error);
+    },
+    async quitarMarcaProducto(productoId, marcaId) {
+      const { error } = await sb.rpc("quitar_marca_producto", { p_producto: Number(productoId), p_marca: Number(marcaId) });
       fallo(error);
     },
     async guardarCliente(c: ClienteEntrada) {

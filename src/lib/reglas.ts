@@ -321,6 +321,16 @@ export function paresDe(contenedores: { producto: string; marca: string }[], pre
   return salida;
 }
 
+/** Pares ya usados en envíos y preventas más las marcas registradas para cada producto en Catálogos. */
+export function paresCompletos(
+  contenedores: { producto: string; marca: string }[],
+  preventas: { contenedores: { producto: string; marca: string }[] }[],
+  productos: { nombre: string; marcas?: { nombre: string }[] }[],
+): ParProductoMarca[] {
+  const registrados = productos.flatMap((p) => (p.marcas ?? []).map((m) => ({ producto: p.nombre, marca: m.nombre })));
+  return paresDe([...registrados, ...contenedores], preventas);
+}
+
 /** Marcas registradas (activas en el catálogo) que ya se usan con ese producto. */
 export function marcasDe(producto: string, pares: ParProductoMarca[], marcasActivas: string[]): string[] {
   const p = sinTildes(producto.trim());

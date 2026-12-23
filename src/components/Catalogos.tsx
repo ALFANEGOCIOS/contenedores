@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Pencil } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import type { Catalogos as Cat, ItemCatalogo, Lista, Repositorio } from "@/lib/types";
 import CatalogoClientes from "./CatalogoClientes";
 import { ListaPaises } from "./ui";
@@ -14,8 +14,8 @@ const LISTAS: { lista: Lista; titulo: string; nuevo: string; ayuda?: string }[] 
   { lista: "importadoras", titulo: "Importadoras", nuevo: "Nueva importadora" },
   { lista: "navieras", titulo: "Navieras", nuevo: "Nueva naviera" },
   { lista: "nacionalizadoras", titulo: "Nacionalizadoras", nuevo: "Nueva empresa que nacionaliza" },
-  { lista: "productos", titulo: "Productos", nuevo: "Nuevo producto", ayuda: "Cada producto lleva su país de origen, que pide la importadora. Un producto nuevo también se puede agregar al guardar un envío (pide el origen ahí mismo). Los que piden corte (pollo) muestran el campo «Corte» al registrar el contenedor." },
-  { lista: "marcas", titulo: "Marcas", nuevo: "Nueva marca" },
+  { lista: "productos", titulo: "Productos", nuevo: "Nuevo producto", ayuda: "Cada producto lleva su país de origen, que pide la importadora. Un producto nuevo también se puede agregar al guardar un envío (pide el origen ahí mismo). Los que piden corte (pollo) muestran el campo «Corte» al registrar el contenedor. Cada producto tiene sus propias marcas: son las únicas que se ofrecen al elegir ese producto." },
+  { lista: "marcas", titulo: "Marcas", nuevo: "Nueva marca", ayuda: "Cada marca pertenece a uno o más productos. Se agregan desde Productos (o al guardar un envío) y en los formularios solo salen las marcas del producto elegido." },
   { lista: "cortes", titulo: "Cortes de pollo", nuevo: "Nuevo corte" },
 ];
 
@@ -27,6 +27,7 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
   const setActual = (l: Lista) => setPestana(l);
   const [nombre, setNombre] = useState("");
   const [origenNuevo, setOrigenNuevo] = useState("");
+  const [marcaNueva, setMarcaNueva] = useState<Record<string, string>>({});
   const [editando, setEditando] = useState<{ id: string; nombre: string; origen: string } | null>(null);
   const def = LISTAS.find((l) => l.lista === actual)!;
   const items = catalogos[actual];
@@ -50,6 +51,14 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
       if (actual === "productos") await repo.ponerOrigenProducto(editando.id, editando.origen);
     }).then(() => setEditando(null));
   };
+  const productosDeMarca = (marcaId: string) =>
+    catalogos.productos.filter((p) => p.activo && p.marcas?.some((m) => m.id === marcaId)).map((p) => p.nombre);
+  const agregarMarca = (p: ItemCatalogo, ev: React.FormEvent) => {
+    ev.preventDefault();
+    const m = (marcaNueva[p.id] ?? "").trim();
+    if (!m) return;
+    hacer(() => repo.agregarMarcaProducto(p.id, m)).then(() => setMarcaNueva((v) => ({ ...v, [p.id]: "" })));
+  };
   const fila = (x: ItemCatalogo) => (
     <li key={x.id} className={x.activo ? "" : "apagado"}>
       {editando?.id === x.id ? (
@@ -63,6 +72,7 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
         <>
           <span className="nombre">{x.nombre}{!x.activo && <small> Desactivado</small>}
             {actual === "productos" && (x.origen ? <small>Origen: {x.origen}</small> : <small className="vencido">Falta el país de origen</small>)}
+            {actual === "marcas" && (() => { const ps = productosDeMarca(x.id); return ps.length ? <small>Productos: {ps.join(", ")}</small> : <small>Sin producto asignado: agrégala desde Productos</small>; })()}
           </span>
           {actual === "productos" && (
             <label className="pide-corte">
@@ -71,6 +81,23 @@ export default function Catalogos({ catalogos, repo, onCambio, onError }: {
           )}
           <button className="icono" aria-label={`Renombrar ${x.nombre}`} onClick={() => setEditando({ id: x.id, nombre: x.nombre, origen: x.origen ?? "" })}><Pencil size={16} /></button>
           <button className="boton chico" onClick={() => hacer(() => repo.activarCatalogo(actual, x.id, !x.activo))}>{x.activo ? "Desactivar" : "Activar"}</button>
+          {actual === "productos" && (
+            <div className="marcas-producto">
+              <span className="etiqueta-mini">Marcas de {x.nombre}</span>
+              <div className="chips-imp">
+                {(x.marcas ?? []).length === 0 && <small className="tenue">Sin marcas registradas</small>}
+                {(x.marcas ?? []).map((m) => (
+                  <span key={m.id} className="chip chip-quitar">{m.nombre}
+                    <button type="button" aria-label={`Quitar ${m.nombre} de ${x.nombre}`} onClick={() => hacer(() => repo.quitarMarcaProducto(x.id, m.id))}><X size={12} /></button>
+                  </span>
+                ))}
+              </div>
+              <form className="agregar-marca" onSubmit={(ev) => agregarMarca(x, ev)}>
+                <input aria-label={`Nueva marca para ${x.nombre}`} placeholder="Nueva marca" autoComplete="off" value={marcaNueva[x.id] ?? ""} onChange={(e) => setMarcaNueva((v) => ({ ...v, [x.id]: e.target.value }))} />
+                <button className="boton chico" disabled={!(marcaNueva[x.id] ?? "").trim()}>Agregar marca</button>
+              </form>
+            </div>
+          )}
         </>
       )}
     </li>

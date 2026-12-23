@@ -10,6 +10,8 @@ export interface ItemCatalogo {
   llevaCorte?: boolean;
   /** Solo en productos: país de origen que pide la importadora. Vacío en los que existían antes de pedirlo. */
   origen?: string;
+  /** Solo en productos: marcas registradas para este producto. */
+  marcas?: { id: string; nombre: string }[];
   /** Solo en clientes: licencia sanitaria y las importadoras donde está acreditado. */
   licenciaNumero?: string;
   licenciaVence?: string | null;
@@ -201,6 +203,10 @@ export interface Repositorio {
   productoLlevaCorte(id: string, valor: boolean): Promise<void>;
   registrarProducto(nombre: string, origen: string): Promise<void>;
   ponerOrigenProducto(id: string, origen: string): Promise<void>;
+  /** Registra una marca (nueva o ya existente) para un producto. */
+  agregarMarcaProducto(productoId: string, marca: string): Promise<void>;
+  /** Quita la marca de la lista de ese producto; no la borra ni toca los envíos. */
+  quitarMarcaProducto(productoId: string, marcaId: string): Promise<void>;
   guardarCliente(c: ClienteEntrada): Promise<void>;
   preventas(): Promise<Preventa[]>;
   /** Devuelve el id de la preventa guardada. */

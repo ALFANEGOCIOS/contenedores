@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { TIPOS, digitoCorrecto, erroresPreventa, formatoValido, llevaCorte, marcasDe, normalizarNumero, paresDe, productosDeMarca, sinTildes } from "@/lib/reglas";
+import { TIPOS, digitoCorrecto, erroresPreventa, formatoValido, llevaCorte, marcasDe, normalizarNumero, paresCompletos, productosDeMarca, sinTildes } from "@/lib/reglas";
 import type { Catalogos, Contenedor, ItemCatalogo, Lista, Preventa, PreventaEntrada } from "@/lib/types";
 import { Modal } from "./ui";
 import { Adjuntar, Pendientes } from "./Documentos";
@@ -27,7 +27,7 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
       ? preventa.contenedores.map((c) => ({ clave: c.id, id: c.id as string | null, numero: c.numero ?? "", producto: c.producto, marca: c.marca, corte: c.corte ?? "" }))
       : [fila()],
   }));
-  const pares = useMemo(() => paresDe(contenedores, preventas), [contenedores, preventas]);
+  const pares = useMemo(() => paresCompletos(contenedores, preventas, catalogos.productos), [contenedores, preventas, catalogos.productos]);
   const [datos, setDatos] = useState(inicial.datos);
   const [filas, setFilas] = useState(inicial.filas);
   const [archivos, setArchivos] = useState<File[]>([]);

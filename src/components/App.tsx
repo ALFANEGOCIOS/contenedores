@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, ArrowDown, ArrowUp, Boxes, ClipboardCheck, Download, LogOut, MoreHorizontal, Paperclip, Plus, Search, ShieldCheck, SlidersHorizontal, Tags, UserRound, X } from "lucide-react";
 import { exportarExcel } from "@/lib/excel";
-import { ESTADOS, SIN_FILTROS, TIPOS, agruparEnvios, diasHasta, fecha, filtrar, nombreEstado, ordenar, paresDe, pasoEstado, type Columna, type Filtros, type ParProductoMarca } from "@/lib/reglas";
+import { ESTADOS, SIN_FILTROS, TIPOS, agruparEnvios, diasHasta, fecha, filtrar, nombreEstado, ordenar, paresCompletos, pasoEstado, type Columna, type Filtros, type ParProductoMarca } from "@/lib/reglas";
 import type { Catalogos, Contenedor, Documento, Envio, EnvioEntrada, Repositorio } from "@/lib/types";
 import Catalogos_ from "./Catalogos";
 import DetalleEnvio, { type Acciones } from "./DetalleEnvio";
@@ -61,7 +61,7 @@ export default function App({ repo }: { repo: Repositorio }) {
       repo.contenedores(), repo.catalogos(), repo.documentos(),
       repo.preventas().catch(() => []), // si aún no se aplicó la migración de preventas, el resto sigue funcionando
     ]);
-    setPares(paresDe(lista, preventas));
+    setPares(paresCompletos(lista, preventas, cat.productos));
     setDocs(archivos);
     setTodos(lista);
     setCatalogos(cat);

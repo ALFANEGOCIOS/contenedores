@@ -444,3 +444,14 @@ fieldset.campo { border: 0; padding: 0; margin: 0; }
 .cal-dia.elegido { background: var(--tinta); color: #fff; border-color: var(--tinta); }
 .cal-pie { display: flex; gap: 6px; justify-content: space-between; margin-top: 8px; }
 @media (max-width: 720px) { .entrada-fecha { height: 42px; } .cal-dia { height: 42px; } .calendario { max-width: none; } }
+
+/* Marcas dentro de cada producto (Catálogos) */
+.lista-catalogo .marcas-producto { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 6px; }
+.etiqueta-mini { font-size: 12px; font-weight: 700; color: var(--tenue); letter-spacing: .02em; }
+.chip-quitar { display: inline-flex; align-items: center; gap: 4px; }
+.chip-quitar button { display: inline-flex; border: 0; background: none; padding: 2px; color: inherit; cursor: pointer; border-radius: 4px; }
+.agregar-marca { display: flex; gap: 6px; flex-wrap: wrap; }
+.agregar-marca input { flex: 1 1 160px; min-width: 0; }
+.lista-catalogo li { flex-wrap: wrap; }
+.lista-catalogo li .nombre { flex: 1 1 200px; }
+.lista-catalogo .nombre small { display: block; }

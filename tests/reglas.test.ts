@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { repositorioDemo } from "../src/lib/demo";
-import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar, validarNombre, estadoSaldo, venceInhem, inhemVigente, verificarLocal, pendientesPreventa } from "../src/lib/reglas";
+import { SIN_FILTROS, agruparEnvios, diasHasta, digitoControl, errorArchivo, errorDocumento, erroresEnvio, filtrar, formatoValido, llevaCorte, nombreProducto, normalizarNumero, ordenar, validarNombre, estadoSaldo, venceInhem, inhemVigente, verificarLocal, pendientesPreventa, paresCompletos, marcasDe } from "../src/lib/reglas";
 
 describe("número de contenedor", () => {
   it("normaliza mayúsculas y espacios", () => expect(normalizarNumero(" smlu463176 3 ")).toBe("SMLU4631763"));
@@ -254,5 +254,17 @@ describe("licencia, acreditación y origen", () => {
     expect(_erroresOrigen([{ producto: "Pollo" }, { producto: "arroz" }], undefined, cat)).toHaveLength(1);
     expect(_erroresOrigen([{ producto: "Arroz" }], { ARROZ: "Brasil" }, cat)).toHaveLength(0);
     expect(_erroresOrigen([{ producto: "Arroz" }], { Arroz: " " }, cat)).toHaveLength(1);
+  });
+});
+
+describe("marcas ligadas a su producto", () => {
+  it("ofrece las marcas registradas en el producto aunque aún no se hayan usado", () => {
+    const pares = paresCompletos([], [], [{ nombre: "Arroz", marcas: [{ nombre: "Tío Pepe" }] }, { nombre: "Azúcar", marcas: [] }]);
+    expect(marcasDe("Arroz", pares, ["Tío Pepe", "Otra"])).toEqual(["Tío Pepe"]);
+    expect(marcasDe("Azúcar", pares, ["Tío Pepe", "Otra"])).toEqual([]);
+  });
+  it("suma las marcas registradas y las ya usadas sin repetir", () => {
+    const pares = paresCompletos([{ producto: "Arroz", marca: "Otra" }, { producto: "Arroz", marca: "tio pepe" }], [], [{ nombre: "Arroz", marcas: [{ nombre: "Tío Pepe" }] }]);
+    expect(marcasDe("arroz", pares, ["Tío Pepe", "Otra"])).toEqual(["Otra", "Tío Pepe"]);
   });
 });

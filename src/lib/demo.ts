@@ -83,7 +83,7 @@ function semilla(): Datos {
   };
 }
 
-const CLAVE = "contenedores-demo-v7";
+const CLAVE = "contenedores-demo-v8";
 
 export function repositorioDemo(): Repositorio {
   let datos: Datos | null = null;
@@ -93,7 +93,9 @@ export function repositorioDemo(): Repositorio {
       const guardado = localStorage.getItem(CLAVE);
       if (guardado) return (datos = JSON.parse(guardado));
     } catch { /* sin almacenamiento: se trabaja en memoria */ }
-    return (datos = semilla());
+    datos = semilla();
+    for (const x of [...datos.c, ...datos.p.flatMap((p) => p.contenedores)]) ligar(x.producto, x.marca);
+    return datos;
   };
   const persistir = () => {
     try { localStorage.setItem(CLAVE, JSON.stringify(datos)); } catch { /* en memoria */ }
@@ -119,6 +121,15 @@ export function repositorioDemo(): Repositorio {
       ...(lista === "clientes" ? { licenciaNumero: "", licenciaVence: null, importadoras: [] } : {}) });
     return v;
   };
+  /** Liga una marca a un producto (la base lo hace con el disparador liga_marca). */
+  const ligar = (producto: string, marca: string) => {
+    const p = datos?.cat.productos.find((x) => x.nombre === producto);
+    const m = datos?.cat.marcas.find((x) => x.nombre === marca);
+    if (!p || !m) return;
+    p.marcas ??= [];
+    if (!p.marcas.some((x) => x.id === m.id)) p.marcas.push({ id: m.id, nombre: m.nombre });
+  };
+  const ligado = (producto: string, marca: string) => { ligar(producto, marca); return marca; };
   /** Pone el origen a los productos nuevos de un envío o preventa (la base lo hace con registrar_producto). */
   const aplicarOrigenes = (origenes?: Record<string, string>) => {
     for (const [producto, origen] of Object.entries(origenes ?? {})) {
@@ -178,7 +189,7 @@ export function repositorioDemo(): Repositorio {
         const producto = asegurar("productos", x.producto);
         const lleva = d.cat.productos.find((p) => p.nombre === producto)?.llevaCorte;
         const propios = {
-          numero: normalizarNumero(x.numero), producto, marca: asegurar("marcas", x.marca),
+          numero: normalizarNumero(x.numero), producto, marca: ligado(producto, asegurar("marcas", x.marca)),
           corte: lleva && x.corte.trim() ? asegurar("cortes", x.corte) : null,
         };
         if (x.id) Object.assign(buscar(x.id), propios);
@@ -295,6 +306,18 @@ export function repositorioDemo(): Repositorio {
       item.origen = origen.trim();
       persistir();
     },
+    async agregarMarcaProducto(productoId, marca) {
+      if (!marca.trim()) throw new Error("Escribe el nombre de la marca");
+      const p = leer().cat.productos.find((x) => x.id === productoId);
+      if (!p) throw new Error("El producto no existe");
+      ligar(p.nombre, asegurar("marcas", marca));
+      persistir();
+    },
+    async quitarMarcaProducto(productoId, marcaId) {
+      const p = leer().cat.productos.find((x) => x.id === productoId);
+      if (p) p.marcas = (p.marcas ?? []).filter((m) => m.id !== marcaId);
+      persistir();
+    },
     async guardarCliente(c) {
       const clientes = leer().cat.clientes;
       const nombre = c.nombre.trim();
@@ -351,7 +374,7 @@ export function repositorioDemo(): Repositorio {
           const producto = asegurar("productos", x.producto);
           const lleva = d.cat.productos.find((q) => q.nombre === producto)?.llevaCorte;
           if (lleva && !x.corte.trim()) throw new Error("Falta el corte del pollo");
-          return { id: x.id ?? crypto.randomUUID(), numero: normalizarNumero(x.numero) || null, producto, marca: asegurar("marcas", x.marca), corte: lleva ? asegurar("cortes", x.corte) : null };
+          return { id: x.id ?? crypto.randomUUID(), numero: normalizarNumero(x.numero) || null, producto, marca: ligado(producto, asegurar("marcas", x.marca)), corte: lleva ? asegurar("cortes", x.corte) : null };
         }),
       };
       if (p) Object.assign(p, campos, { deudas: SIN_REVISAR, licencia: SIN_REVISAR });

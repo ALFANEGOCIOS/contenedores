@@ -105,3 +105,9 @@ Quien crea una preventa puede subir el **Packing List** y los demás documentos 
 ## Selector de fecha
 
 ETA Cuba, Entrega de documentos, fecha de salida, ETA a Cuba (al marcar «Listo para enviar»), vencimiento de la licencia y fecha de registro INHEM usan un calendario en español (semana desde el lunes) con «Hoy» y «Quitar fecha». Los filtros de ETA desde/hasta de la lista siguen siendo el selector nativo.
+
+## Marcas ligadas a su producto
+
+Cada producto tiene sus marcas (Catálogos → Productos → «Marcas de …»). Al registrar un contenedor, en envíos y preventas, el selector de marca solo ofrece las del producto elegido; «Otro…» permite crear una nueva, que queda ligada a ese producto al guardar. Una marca puede servir a varios productos. Quitar una marca de un producto no la borra ni toca los envíos que ya la usan. En Catálogos → Marcas se ve a qué productos pertenece cada una.
+
+**Migración nueva:** `supabase/migracion-producto-marcas.sql` (después de `migracion-preventas.sql`). Es aditiva y va en una transacción: tabla `producto_marcas`, dos funciones y dos disparadores. Rellena sola las marcas con los productos con que ya se usaron. Sin ella, la app sigue funcionando con las marcas ya usadas, pero no se pueden registrar marcas desde Catálogos.
