@@ -1,7 +1,7 @@
 // Contrato con la base de datos. Los nombres de aquí coinciden con supabase/esquema.sql.
 import { TIPOS_DOCUMENTO, extension, normalizarNumero } from "./reglas";
 import { clienteSupabase } from "./supabase";
-import type { Catalogos, ClienteEntrada, Contenedor, Demanda, Documento, Inhem, Lista, Preventa, Repositorio, Revision, Saldo, VerificacionPreventa } from "./types";
+import type { Catalogos, ClienteEntrada, Contenedor, Demanda, Documento, Inhem, Lista, Notificacion, Preventa, Repositorio, Revision, Saldo, VerificacionPreventa } from "./types";
 
 const BUCKET = "documentos"; // pre-cita y factura
 const ADJUNTOS = "adjuntos"; // documentos de respaldo
@@ -214,7 +214,8 @@ export function repositorioSupabase(): Repositorio {
         id: r.id, tipo: r.tipo, bl: r.bl, naviera: r.naviera, importadora: r.importadora, nacionalizadora: r.nacionalizadora,
         cliente: r.cliente, notas: r.notas ?? "", estado: r.estado, creadoPorId: r.creado_por_id, creadoPor: r.creado_por ?? "",
         creadoEn: r.creado_en, deudas: revision(r, "deudas"), licencia: revision(r, "licencia"), revisadoPor: r.revisado_por,
-        revisadoEn: r.revisado_en, salida: r.salida, eta: r.eta, envioId: r.envio_id, motivo: r.motivo ?? "", canceladaPor: r.cancelada_por,
+        revisadoEn: r.revisado_en, revisadaPor: r.revisada_por ?? null, revisadaEn: r.revisada_en ?? null,
+        devueltaPor: r.devuelta_por ?? null, devueltaEn: r.devuelta_en ?? null, devueltaNota: r.devuelta_nota ?? null, salida: r.salida, eta: r.eta, envioId: r.envio_id, motivo: r.motivo ?? "", canceladaPor: r.cancelada_por,
         contenedores: (lineas ?? []).filter((l) => l.preventa_id === r.id)
           .map((l) => ({ id: l.id, numero: l.numero, producto: l.producto, marca: l.marca, corte: l.corte }))
           .sort((a, b) => (a.numero ?? "~").localeCompare(b.numero ?? "~") || a.producto.localeCompare(b.producto)),
@@ -256,6 +257,33 @@ export function repositorioSupabase(): Repositorio {
     },
     async revisarPreventa(id, rev, ok, nota) {
       const { error } = await sb.rpc("revisar_preventa", { p_id: id, p_revision: rev, p_ok: ok, p_nota: nota });
+      fallo(error);
+    },
+    async ajustes() {
+      // Sin la tabla de ajustes (migración aún sin aplicar) la base sigue exigiendo revisor distinto.
+      const { data, error } = await sb.from("ajustes").select("clave, valor");
+      if (error) return { revisorDistinto: true };
+      return { revisorDistinto: (data ?? []).find((a) => a.clave === "revisor_distinto")?.valor !== "false" };
+    },
+    async marcarRevisada(id) {
+      const { error } = await sb.rpc("marcar_revisada", { p_id: id });
+      if (error?.message.includes("marcar_revisada")) throw new Error("Falta aplicar supabase/migracion-flujo-preventas.sql en la base de datos.");
+      fallo(error);
+    },
+    async devolverPreventa(id, nota) {
+      const { error } = await sb.rpc("devolver_preventa", { p_id: id, p_nota: nota });
+      fallo(error);
+    },
+    async notificaciones() {
+      // Si aún no se aplicó migracion-flujo-preventas.sql no hay tabla: la app sigue funcionando sin avisos.
+      const { data, error } = await sb.from("notificaciones_legibles").select("*").order("creada_en", { ascending: false }).limit(100);
+      if (error) return [];
+      return (data ?? []).map((r): Notificacion => ({
+        id: String(r.id), tipo: r.tipo, titulo: r.titulo, detalle: r.detalle ?? "", preventaId: r.preventa_id, envioId: r.envio_id ?? null, por: r.por ?? "", creadaEn: r.creada_en, leida: r.leida,
+      }));
+    },
+    async marcarNotificacionesLeidas(ids) {
+      const { error } = await sb.rpc("marcar_notificaciones_leidas", { p_ids: ids ? ids.map(Number) : null });
       fallo(error);
     },
     async cancelarPreventa(id, motivo) {

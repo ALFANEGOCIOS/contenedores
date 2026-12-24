@@ -1,6 +1,6 @@
 // Modo demostración: datos de ejemplo guardados en este navegador. No toca Supabase.
 import { hoyIso, normalizarNumero, pareceDePollo, sinTildes, venceInhem, verificarLocal } from "./reglas";
-import type { CambioEstado, Catalogos, Contenedor, Demanda, Documento, Estado, Inhem, ItemCatalogo, Lista, Preventa, Repositorio, Saldo, Tipo } from "./types";
+import type { CambioEstado, Catalogos, Contenedor, Demanda, Documento, Estado, Inhem, ItemCatalogo, Lista, Notificacion, Preventa, Repositorio, Saldo, Tipo } from "./types";
 
 let YO = "Usuario demo";
 const archivos = new Map<string, string>();
@@ -14,7 +14,11 @@ interface Consumo { cliente: string; producto: string; cantidad: number; prevent
 interface Datos {
   c: Contenedor[]; h: Record<string, CambioEstado[]>; d: Documento[]; cat: Catalogos;
   p: Preventa[]; pd: Documento[]; inh: Inhem[]; dem: Demanda[]; cons: Consumo[];
+  /** Avisos del equipo; cada persona tiene su propio «leído». */
+  n: (Notificacion & { leidaPor: string[] })[];
 }
+/** Igual que en la base: por ahora quien crea la preventa también puede revisarla. */
+const REVISOR_DISTINTO = false;
 const SIN_REVISAR = { ok: null, nota: "", por: "", en: null };
 
 function semilla(): Datos {
@@ -57,7 +61,7 @@ function semilla(): Datos {
   const preventaEjemplo: Preventa = {
     id: "pv-ejemplo", tipo: "consignacion", bl: null, naviera: "CMA CGM", importadora: "ALIMPORT", nacionalizadora: "SLEO", cliente: "LA PALMA",
     notas: "Salida prevista la próxima semana.", estado: "revision", creadoPorId: "Ana (ejemplo)", creadoPor: "Ana (ejemplo)", creadoEn: ahora,
-    deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null,
+    deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, revisadaPor: null, revisadaEn: null, devueltaPor: null, devueltaEn: null, devueltaNota: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null,
     contenedores: [
       { id: "pvc-1", numero: null, producto: "Pollo", marca: "Marca de ejemplo", corte: "Cuartos" },
       { id: "pvc-2", numero: null, producto: "Pollo", marca: "Marca de ejemplo", corte: "Muslos" },
@@ -65,6 +69,8 @@ function semilla(): Datos {
   };
   return {
     c, h, d: [], p: [preventaEjemplo], pd: [], cons: [],
+    n: [{ id: "n-ejemplo", tipo: "preventa_nueva", titulo: "Nueva preventa por revisar", detalle: "LA PALMA. Otra persona del equipo debe revisarla.", preventaId: "pv-ejemplo",
+      por: "Ana (ejemplo)", creadaEn: ahora, leida: false, leidaPor: ["Ana (ejemplo)"] }],
     inh: [inhem("Pollo", null, "propio", null, "2024-03-10"), inhem("Aceite vegetal", null, "importadora", "MERCOTEX", "2023-09-01"), inhem("SODA RITZ", null, "propio", null, "2020-05-01")],
     dem: [demanda("LA PALMA", "Pollo", 12, "Orden de compra de diciembre"), demanda("BRISAMAR", "Aceite vegetal", 6, ""), demanda("LORKIN", "SODA RITZ", 20, "")],
     cat: {
@@ -83,7 +89,7 @@ function semilla(): Datos {
   };
 }
 
-const CLAVE = "contenedores-demo-v8";
+const CLAVE = "contenedores-demo-v9";
 
 export function repositorioDemo(): Repositorio {
   let datos: Datos | null = null;
@@ -103,7 +109,9 @@ export function repositorioDemo(): Repositorio {
   const cambiar = (c: Contenedor, nuevo: Estado) => {
     const { h } = leer();
     (h[c.id] ??= []).push({ id: crypto.randomUUID(), anterior: c.estado, nuevo, usuario: YO, fecha: new Date().toISOString() });
+    const anterior = c.estado;
     c.estado = nuevo;
+    avisarEstado(c, anterior);
   };
   const buscar = (id: string) => {
     const c = leer().c.find((x) => x.id === id);
@@ -159,6 +167,42 @@ export function repositorioDemo(): Repositorio {
     const p = preventa(id);
     if (p.estado !== "revision") throw new Error("Esta preventa ya no está en revisión");
     return p;
+  };
+  /** Aviso por cambio de estado de un envío; los del mismo envío, tipo y persona en 5 minutos se juntan en uno (igual que la base). */
+  const avisarEstado = (c: Contenedor, anterior: Estado) => {
+    const d = leer();
+    const del = d.c.filter((x) => x.envioId === c.envioId);
+    let tipo = "envio_deshecho", titulo = "Cambio de estado deshecho", verbo = "Lo deshizo", hechos = del.length;
+    let frase = `volvió a «${c.estado === "en_cuba" ? "Llegó a Cuba" : "Enviado"}»`;
+    if (anterior === "enviado" && c.estado === "en_cuba") {
+      tipo = "envio_llego"; titulo = "Envío llegó a Cuba"; verbo = "Lo marcó"; frase = "llegó a Cuba";
+      hechos = del.filter((x) => x.estado === "en_cuba" || x.estado === "listo").length;
+    } else if (anterior === "en_cuba" && c.estado === "listo") {
+      tipo = "envio_listo"; titulo = "Envío listo para recoger"; verbo = "Lo marcó"; frase = "está listo para recoger";
+      hechos = del.filter((x) => x.estado === "listo").length;
+    }
+    const cuenta = hechos < del.length ? ` (${hechos} de ${del.length} contenedores)` : "";
+    const detalle = `El envío de ${c.cliente} con el BL ${c.bl} ${frase}${cuenta}. ${verbo} ${YO}.`;
+    const lista = (d.n ??= []);
+    const previo = lista.find((n) => n.tipo === tipo && n.envioId === c.envioId && n.por === YO && Date.now() - Date.parse(n.creadaEn) < 5 * 60 * 1000);
+    if (previo) Object.assign(previo, { detalle, creadaEn: new Date().toISOString(), leidaPor: [YO] });
+    else lista.unshift({ id: crypto.randomUUID(), tipo, titulo, detalle, preventaId: null, envioId: c.envioId, por: YO, creadaEn: new Date().toISOString(), leida: false, leidaPor: [YO] });
+  };
+  const etiqueta = (p: Preventa) => `${p.cliente}${p.bl ? ` · BL ${p.bl}` : ""}`;
+  /** Crea un aviso para todo el equipo; quien lo provoca ya lo tiene leído (la base lo hace con notificar()). */
+  const avisarEquipo = (tipo: string, titulo: string, detalle: string, preventaId: string) => {
+    (leer().n ??= []).unshift({ id: crypto.randomUUID(), tipo, titulo, detalle, preventaId, por: YO, creadaEn: new Date().toISOString(), leida: false, leidaPor: [YO] });
+  };
+  /** Las mismas comprobaciones que hace la base antes de dar la preventa por revisada y antes de enviarla. */
+  const comprobarEnvio = (p: Preventa) => {
+    const d = leer();
+    if (p.deudas.ok !== true) throw new Error("Falta dejar en orden la revisión de deudas del cliente");
+    const v = verificarLocal({ ...p, contenedores: p.contenedores }, d.inh, saldos(), d.cat.clientes);
+    if (v.inhem.some((i) => !i.ok)) throw new Error("Hay productos sin INHEM vigente");
+    if (v.licencia.estado === "vencida" || v.licencia.estado === "sin_registro") throw new Error("El cliente no tiene licencia sanitaria vigente. Actualízala en Catálogos, apartado Clientes");
+    if (!v.acreditado.ok) throw new Error("El cliente no está acreditado en esa importadora. Agrégalo en Catálogos, apartado Clientes");
+    if (v.saldo.some((s) => s.estado === "bloqueado")) throw new Error("El cliente no tiene contenedores suficientes en su demanda. Registra una demanda nueva");
+    return v;
   };
   const rev = (ok: boolean | null, nota: string) => ({ ok, nota: nota.trim(), por: ok === null ? "" : YO, en: ok === null ? null : new Date().toISOString() });
 
@@ -380,42 +424,65 @@ export function repositorioDemo(): Repositorio {
       if (p) Object.assign(p, campos, { deudas: SIN_REVISAR, licencia: SIN_REVISAR });
       else {
         p = { id: crypto.randomUUID(), ...campos, estado: "revision", creadoPorId: YO, creadoPor: YO, creadoEn: new Date().toISOString(),
-          deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null };
+          deudas: SIN_REVISAR, licencia: SIN_REVISAR, revisadoPor: null, revisadoEn: null, revisadaPor: null, revisadaEn: null, devueltaPor: null, devueltaEn: null, devueltaNota: null, salida: null, eta: null, envioId: null, motivo: "", canceladaPor: null };
         d.p.unshift(p);
+        avisarEquipo("preventa_nueva", "Nueva preventa por revisar", `${p.cliente}${p.bl ? ` · BL ${p.bl}` : ""}. Otra persona del equipo debe revisarla.`, p.id);
       }
       persistir();
       return p.id;
     },
     async revisarPreventa(id, revision, ok, nota) {
       const p = enRevision(id);
-      if (p.creadoPorId === YO) throw new Error("Quien creó la preventa no puede revisarla. Pídele a otra persona que lo haga.");
+      if (p.creadoPorId === YO && REVISOR_DISTINTO) throw new Error("Quien creó la preventa no puede revisarla. Pídele a otra persona que lo haga.");
       if (ok === false && !nota.trim()) throw new Error("Explica brevemente cuál es el problema");
       p[revision] = rev(ok, nota);
       persistir();
     },
-    async cancelarPreventa(id, motivo) {
+    async ajustes() { return { revisorDistinto: REVISOR_DISTINTO }; },
+    async marcarRevisada(id) {
       const p = enRevision(id);
+      if (p.creadoPorId === YO && REVISOR_DISTINTO) throw new Error("Quien creó la preventa no puede darla por revisada. Debe hacerlo otra persona.");
+      comprobarEnvio(p);
+      Object.assign(p, { estado: "revisada", revisadaPor: YO, revisadaEn: new Date().toISOString(), devueltaPor: null, devueltaEn: null, devueltaNota: null });
+      avisarEquipo("preventa_revisada", "Preventa revisada y lista para enviar", `${etiqueta(p)}. Revisada por ${YO}.`, p.id);
+      persistir();
+    },
+    async devolverPreventa(id, nota) {
+      const p = preventa(id);
+      if (!nota.trim()) throw new Error("Explica qué hay que corregir");
+      if (p.estado !== "revisada") throw new Error("Esta preventa no está revisada");
+      Object.assign(p, { estado: "revision", revisadaPor: null, revisadaEn: null, devueltaPor: YO, devueltaEn: new Date().toISOString(), devueltaNota: nota.trim() });
+      avisarEquipo("preventa_devuelta", "Preventa devuelta a revisión", `${etiqueta(p)}. ${YO} pide corregir: ${nota.trim()}`, p.id);
+      persistir();
+    },
+    async notificaciones() {
+      return (leer().n ?? []).map(({ leidaPor, ...n }) => ({ ...n, leida: leidaPor.includes(YO) }));
+    },
+    async marcarNotificacionesLeidas(ids) {
+      for (const n of leer().n ?? []) if ((!ids || ids.includes(n.id)) && !n.leidaPor.includes(YO)) n.leidaPor.push(YO);
+      persistir();
+    },
+    async cancelarPreventa(id, motivo) {
+      const p = preventa(id);
+      if (p.estado !== "revision" && p.estado !== "revisada") throw new Error("Esta preventa ya no se puede cancelar");
       if (!motivo.trim()) throw new Error("Escribe el motivo");
       Object.assign(p, { estado: "cancelada", motivo: motivo.trim(), canceladaPor: YO });
+      avisarEquipo("preventa_cancelada", "Preventa cancelada", `${etiqueta(p)}. Cancelada por ${YO}: ${motivo.trim()}`, p.id);
       persistir();
     },
     async verificarPreventa(id) { const d = leer(); return verificarLocal(preventa(id), d.inh, saldos(), d.cat.clientes); },
     async convertirPreventa(id, x) {
       const d = leer();
-      const p = enRevision(id);
-      if (p.creadoPorId === YO) throw new Error("Quien creó la preventa no puede darla por lista. Debe hacerlo otra persona.");
-      if (p.deudas.ok !== true) throw new Error("Falta dejar en orden la revisión de deudas del cliente");
+      const p = preventa(id);
+      if (p.estado === "revision") throw new Error("Primero hay que marcar la preventa como revisada");
+      if (p.estado !== "revisada") throw new Error("Esta preventa ya no está pendiente de enviar");
       if (!x.salida || !x.eta) throw new Error("Indica la fecha de salida y la ETA a Cuba");
       if (x.eta < x.salida) throw new Error("La ETA no puede ser anterior a la fecha de salida");
       const numeros = p.contenedores.map((c) => normalizarNumero(x.numeros[c.id] ?? "") || c.numero);
       if (numeros.some((n) => !n)) throw new Error("Faltan números de contenedor");
       const bl = x.bl.trim().toUpperCase() || p.bl;
       if (!bl) throw new Error("Falta el número de BL");
-      const v = verificarLocal({ ...p, contenedores: p.contenedores }, d.inh, saldos(), d.cat.clientes);
-      if (v.inhem.some((i) => !i.ok)) throw new Error("Hay productos sin INHEM vigente");
-      if (v.licencia.estado === "vencida" || v.licencia.estado === "sin_registro") throw new Error("El cliente no tiene licencia sanitaria vigente. Actualízala en Catálogos, apartado Clientes");
-      if (!v.acreditado.ok) throw new Error("El cliente no está acreditado en esa importadora. Agrégalo en Catálogos, apartado Clientes");
-      if (v.saldo.some((s) => s.estado === "bloqueado")) throw new Error("El cliente no tiene contenedores suficientes en su demanda. Registra una demanda nueva");
+      const v = comprobarEnvio(p);
       await repo.guardarEnvio({
         id: null, bl, tipo: p.tipo, naviera: p.naviera, importadora: p.importadora, nacionalizadora: p.nacionalizadora, cliente: p.cliente,
         eta: x.eta, entregaDocumentos: null, notas: p.notas,
@@ -427,6 +494,7 @@ export function repositorioDemo(): Repositorio {
       v.saldo.forEach((s) => d.cons.push({ cliente: p.cliente, producto: s.producto, cantidad: s.solicitados, preventaId: id }));
       Object.assign(p, { estado: "enviada", bl, salida: x.salida, eta: x.eta, envioId, revisadoPor: YO, revisadoEn: new Date().toISOString() });
       p.contenedores.forEach((c, i) => (c.numero = numeros[i]));
+      avisarEquipo("preventa_enviada", "Preventa pasada a Envíos", `${etiqueta(p)}. Ya está en Envíos con el BL ${bl}.`, p.id);
       persistir();
     },
     async inhem() { return leer().inh.map((r) => ({ ...r })); },

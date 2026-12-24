@@ -109,10 +109,25 @@ export interface CambioEstado {
   fecha: string;
 }
 
-export type EstadoPreventa = "revision" | "enviada" | "cancelada";
+export type EstadoPreventa = "revision" | "revisada" | "enviada" | "cancelada";
 /** Revisión hecha a mano. ok null = pendiente, true = en orden, false = con problema. */
 export interface Revision { ok: boolean | null; nota: string; por: string; en: string | null }
 export interface PreventaContenedor { id: string; numero: string | null; producto: string; marca: string; corte: string | null }
+export type TipoNotificacion = "preventa_nueva" | "preventa_revisada" | "preventa_devuelta" | "preventa_enviada" | "preventa_cancelada"
+  | "envio_llego" | "envio_listo" | "envio_deshecho";
+export interface Notificacion {
+  id: string;
+  tipo: TipoNotificacion | string;
+  titulo: string;
+  detalle: string;
+  preventaId: string | null;
+  /** Envío al que se refiere (cambios de estado), para abrirlo desde el aviso. */
+  envioId?: string | null;
+  /** Quién la provocó. */
+  por: string;
+  creadaEn: string;
+  leida: boolean;
+}
 export interface Preventa {
   id: string;
   tipo: Tipo;
@@ -128,8 +143,16 @@ export interface Preventa {
   creadoEn: string;
   deudas: Revision;
   licencia: Revision;
+  /** Quién la pasó a Envíos. */
   revisadoPor: string | null;
   revisadoEn: string | null;
+  /** Quién la marcó como revisada. */
+  revisadaPor: string | null;
+  revisadaEn: string | null;
+  /** Última vez que se devolvió a revisión: quién, cuándo y qué había que corregir. */
+  devueltaPor: string | null;
+  devueltaEn: string | null;
+  devueltaNota: string | null;
   salida: string | null;
   eta: string | null;
   envioId: string | null;
@@ -214,6 +237,15 @@ export interface Repositorio {
   documentosPreventa(): Promise<Documento[]>;
   subirDocumentoPreventa(preventaId: string, archivo: File): Promise<void>;
   quitarDocumentoPreventa(id: string, quitado: boolean): Promise<void>;
+  /** Da la preventa por revisada (otra persona distinta de quien la creó). Avisa al equipo. */
+  marcarRevisada(id: string): Promise<void>;
+  /** Ajustes del equipo. revisorDistinto: si es true, quien crea la preventa no puede revisarla. */
+  ajustes(): Promise<{ revisorDistinto: boolean }>;
+  /** Devuelve una preventa revisada a revisión, con la nota de lo que hay que corregir. */
+  devolverPreventa(id: string, nota: string): Promise<void>;
+  notificaciones(): Promise<Notificacion[]>;
+  /** Sin ids = todas. */
+  marcarNotificacionesLeidas(ids: string[] | null): Promise<void>;
   revisarPreventa(id: string, revision: "deudas" | "licencia", ok: boolean | null, nota: string): Promise<void>;
   cancelarPreventa(id: string, motivo: string): Promise<void>;
   convertirPreventa(id: string, datos: ConversionDatos): Promise<void>;

@@ -130,7 +130,7 @@ export default function FormularioPreventa({ preventa, preventas, contenedores, 
         </div>
 
         <h3>Contenedores ({filas.length})</h3>
-        <p className="tenue">El número del contenedor se puede dejar vacío y completar al darla por lista para enviar.</p>
+        <p className="tenue">El número del contenedor se puede dejar vacío y completar al pasarla a Envíos.</p>
         {filas.map((f, i) => {
           const n = normalizarNumero(f.numero);
           const pideCorte = f.producto.trim() !== "" && llevaCorte(f.producto, catalogos.productos);

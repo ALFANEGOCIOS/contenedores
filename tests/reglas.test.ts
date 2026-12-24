@@ -268,3 +268,55 @@ describe("marcas ligadas a su producto", () => {
     expect(marcasDe("arroz", pares, ["Tío Pepe", "Otra"])).toEqual(["Otra", "Tío Pepe"]);
   });
 });
+
+describe("flujo de preventas: revisada antes de enviar, devolver y avisos", () => {
+  it("no se puede enviar sin revisar; revisada se bloquea, se devuelve con nota y luego pasa a Envíos", async () => {
+    const repo = repositorioDemo();
+    const [p] = await repo.preventas();
+    await repo.revisarPreventa(p.id, "deudas", true, "");
+    const datos = { salida: "2030-01-01", eta: "2030-02-01", bl: "BLFLUJO1", numeros: Object.fromEntries(p.contenedores.map((c, i) => [c.id, `ABCU12345${60 + i}`])) };
+    await expect(repo.convertirPreventa(p.id, datos)).rejects.toThrow("Primero hay que marcar la preventa como revisada");
+
+    await repo.marcarRevisada(p.id);
+    expect((await repo.preventas())[0].estado).toBe("revisada");
+    await expect(repo.devolverPreventa(p.id, "  ")).rejects.toThrow("qué hay que corregir");
+    await repo.devolverPreventa(p.id, "El Packing List no coincide");
+    const devuelta = (await repo.preventas())[0];
+    expect(devuelta.estado).toBe("revision");
+    expect(devuelta.devueltaNota).toBe("El Packing List no coincide");
+
+    await repo.marcarRevisada(p.id);
+    await repo.convertirPreventa(p.id, datos); // cualquiera del equipo puede pasarla a Envíos
+    expect((await repo.preventas())[0].estado).toBe("enviada");
+
+    const tipos = (await repo.notificaciones()).map((n) => n.tipo);
+    expect(tipos).toEqual(expect.arrayContaining(["preventa_revisada", "preventa_devuelta", "preventa_enviada"]));
+  });
+
+  it("a quien provoca el aviso le sale leído y al resto sin leer; marcar leído lo apaga", async () => {
+    const repo = repositorioDemo();
+    const [p] = await repo.preventas();
+    await repo.cancelarPreventa(p.id, "Cliente desistió");
+    const mio = (await repo.notificaciones()).find((n) => n.tipo === "preventa_cancelada")!;
+    expect(mio.leida).toBe(true);
+    await repo.cambiarPersonaDemo!();
+    const suyo = (await repo.notificaciones()).find((n) => n.tipo === "preventa_cancelada")!;
+    expect(suyo.leida).toBe(false);
+    await repo.marcarNotificacionesLeidas(null);
+    expect((await repo.notificaciones()).every((n) => n.leida)).toBe(true);
+    await repo.cambiarPersonaDemo!();
+  });
+
+  it("los cambios de estado de un envío avisan al equipo con cliente, BL y quién lo hizo", async () => {
+    const repo = repositorioDemo();
+    const todos = await repo.contenedores();
+    const c0 = todos.find((c) => c.estado === "enviado")!;
+    const e = { envioId: c0.envioId, bl: c0.bl, cliente: c0.cliente };
+    await repo.marcarLlegada(todos.filter((c) => c.envioId === c0.envioId).map((c) => c.id));
+    await repo.cambiarPersonaDemo!();
+    const n = (await repo.notificaciones()).find((x) => x.tipo === "envio_llego" && x.envioId === e.envioId)!;
+    expect(n.detalle).toBe(`El envío de ${e.cliente} con el BL ${e.bl} llegó a Cuba. Lo marcó Usuario demo.`);
+    expect(n.leida).toBe(false);
+    await repo.cambiarPersonaDemo!();
+  });
+});

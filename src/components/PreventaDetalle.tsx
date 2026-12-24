@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, CircleAlert, CircleDashed, Pencil, RefreshCw, X } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, Pencil, RefreshCw, Undo2, X } from "lucide-react";
 import { RESERVA, fecha, fechaHora, hoyIso, nombreProducto, normalizarNumero, pendientesPreventa } from "@/lib/reglas";
 import type { Documento, Preventa, Repositorio, Revision, VerificacionPreventa } from "@/lib/types";
 import CampoFecha from "./CampoFecha";
@@ -57,18 +57,20 @@ function RevisionManual({ titulo, ayuda, rev, bloqueada, onMarcar }: {
   );
 }
 
-export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEditar, onEnviada, onCerrar, avisar }: {
-  p: Preventa; docs: Documento[]; repo: Repositorio; miId: string; onCambio: () => Promise<void>; onEditar: () => void;
+export default function PreventaDetalle({ p, docs, repo, miId, revisorDistinto, onCambio, onEditar, onEnviada, onCerrar, avisar }: {
+  p: Preventa; docs: Documento[]; repo: Repositorio; miId: string; revisorDistinto: boolean; onCambio: () => Promise<void>; onEditar: () => void;
   onEnviada: (bl: string) => Promise<void>; onCerrar: () => void; avisar: (m: string, error?: boolean) => void;
 }) {
   const [ver, setVer] = useState<VerificacionPreventa | null>(null);
   const [errorVer, setErrorVer] = useState("");
   const [fallo, setFallo] = useState("");
   const [cancelando, setCancelando] = useState(false);
+  const [devolviendo, setDevolviendo] = useState(false);
+  const [notaDevolucion, setNotaDevolucion] = useState("");
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
   const enRevision = p.estado === "revision";
-  const esCreador = p.creadoPorId === miId;
+  const esCreador = p.creadoPorId === miId && revisorDistinto; // sin la regla, quien la creó también puede revisarla
 
   // Se vuelve a comprobar sola cuando cambian los contenedores (al editar), al volver a la pestaña y cada medio minuto,
   // para que nadie dependa de acordarse de pulsar «Volver a comprobar».
@@ -91,20 +93,27 @@ export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEdita
     setFallo("");
     try { await accion(); await onCambio(); } catch (e) { setFallo((e as Error).message); await onCambio().catch(() => {}); }
   };
-  const faltan = enRevision ? pendientesPreventa(p, ver, miId) : [];
+  const faltan = enRevision ? pendientesPreventa(p, ver, miId, revisorDistinto) : [];
 
   return (
     <Modal clase="panel ancho" titulo={<span className="titulo-bl">{p.cliente} <Tipo tipo={p.tipo} /></span>} onCerrar={onCerrar} pie={
       enRevision ? (
         <>
-          <button className="boton principal ancho" disabled={faltan.length > 0} onClick={() => setEnviando(true)}>Listo para enviar</button>
+          <button className="boton principal ancho" disabled={faltan.length > 0}
+            onClick={() => hacer(() => repo.marcarRevisada(p.id).then(() => avisar("Preventa revisada. Se avisó al equipo que está lista para enviar.")))}>Marcar como revisada</button>
           <button className="boton" onClick={onEditar}><Pencil size={16} /> Editar</button>
+          <button className="boton peligro" onClick={() => setCancelando(true)}>Cancelar preventa</button>
+        </>
+      ) : p.estado === "revisada" ? (
+        <>
+          <button className="boton principal ancho" onClick={() => setEnviando(true)}>Pasar a Envíos</button>
+          <button className="boton" onClick={() => setDevolviendo(true)}><Undo2 size={16} /> Devolver a revisión</button>
           <button className="boton peligro" onClick={() => setCancelando(true)}>Cancelar preventa</button>
         </>
       ) : undefined
     }>
       <p className={`estado-preventa ${p.estado}`}>
-        {p.estado === "revision" ? "En revisión" : p.estado === "enviada" ? "Enviada" : "Cancelada"}
+        {p.estado === "revision" ? "En revisión" : p.estado === "revisada" ? "Revisada" : p.estado === "enviada" ? "Enviada" : "Cancelada"}
       </p>
       <dl className="ficha">
         <div><dt>BL</dt><dd>{p.bl ?? "Aún sin BL"}</dd></div>
@@ -112,8 +121,11 @@ export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEdita
         <div><dt>Naviera</dt><dd>{p.naviera}</dd></div>
         <div><dt>Nacionaliza</dt><dd>{p.nacionalizadora}</dd></div>
         <div><dt>Creada por</dt><dd>{p.creadoPor}, {fecha(p.creadoEn)}</dd></div>
+        {(p.estado === "revisada" || p.estado === "enviada") && p.revisadaPor && (
+          <div><dt>Revisada por</dt><dd>{p.revisadaPor}, {p.revisadaEn ? fecha(p.revisadaEn) : ""}</dd></div>
+        )}
         {p.estado === "enviada" && <>
-          <div><dt>Revisada por</dt><dd>{p.revisadoPor}, {p.revisadoEn ? fecha(p.revisadoEn) : ""}</dd></div>
+          <div><dt>Pasada a Envíos por</dt><dd>{p.revisadoPor}, {p.revisadoEn ? fecha(p.revisadoEn) : ""}</dd></div>
           <div><dt>Salida</dt><dd>{fecha(p.salida)}</dd></div>
           <div><dt>ETA Cuba</dt><dd>{fecha(p.eta)}</dd></div>
         </>}
@@ -121,6 +133,10 @@ export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEdita
       </dl>
       {p.notas && <p className="notas">{p.notas}</p>}
       {p.estado === "cancelada" && <p className="aviso error">Motivo: {p.motivo}</p>}
+      {enRevision && p.devueltaNota && (
+        <p className="aviso error">Devuelta a revisión por {p.devueltaPor}{p.devueltaEn ? `, ${fecha(p.devueltaEn)}` : ""}. Hay que corregir: {p.devueltaNota}</p>
+      )}
+      {p.estado === "revisada" && <p className="aviso exito">Está revisada y bloqueada. Si algo hay que corregir, devuélvela a revisión; si todo está bien, pásala a Envíos.</p>}
       {p.estado === "enviada" && <p className="aviso exito">Ya está en Envíos con el BL {p.bl}.</p>}
       {fallo && <p className="aviso error" role="alert">{fallo}</p>}
 
@@ -132,14 +148,14 @@ export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEdita
       </ul>
 
       <h3>Packing List y documentos</h3>
-      <p className="tenue">{enRevision ? "Quien crea la preventa sube aquí el Packing List y lo que tenga; quien revisa lo abre y lo comprueba antes del envío. Pasan al envío al enviarla." : "Los documentos de esta preventa."}</p>
+      <p className="tenue">{enRevision ? "Quien crea la preventa sube aquí el Packing List y lo que tenga; quien revisa lo abre y lo comprueba antes del envío. Si hay algo que corregir, se devuelve a revisión y se sube el corregido. Pasan al envío al enviarla." : "Los documentos de esta preventa."}</p>
       <Documentos titulo="" docs={docs} envioId={p.id} contenedorId={null} repo={repo} onCambio={onCambio} onError={(m) => avisar(m, true)}
         alSubir={(f) => repo.subirDocumentoPreventa(p.id, f)} alQuitar={(id, q) => repo.quitarDocumentoPreventa(id, q)}
         soloLectura={!enRevision} vacio="Todavía no se ha subido ningún documento." />
 
       {enRevision && (<>
         <h3>Verificaciones</h3>
-        {esCreador && <p className="aviso info">La creaste tú. Las revisiones y el «Listo para enviar» los hace otra persona del equipo.</p>}
+        {esCreador && <p className="aviso info">La creaste tú. Las revisiones y marcarla como revisada lo hace otra persona del equipo.</p>}
         <ul className="checks">
           {errorVer && <Fila estado="mal" titulo="No se pudo comprobar"><small>{errorVer}</small></Fila>}
           {!ver && !errorVer && <Fila estado="pendiente" titulo="Comprobando INHEM, contenedores restantes, licencia y acreditación…" />}
@@ -203,13 +219,26 @@ export default function PreventaDetalle({ p, docs, repo, miId, onCambio, onEdita
           <p className="tenue">Queda guardada como cancelada, con quién la canceló.</p>
         </Modal>
       )}
+      {devolviendo && (
+        <Modal titulo="Devolver a revisión" onCerrar={() => setDevolviendo(false)} pie={
+          <>
+            <button className="boton" onClick={() => setDevolviendo(false)}>Volver</button>
+            <button className="boton principal" disabled={!notaDevolucion.trim()}
+              onClick={() => { setDevolviendo(false); hacer(() => repo.devolverPreventa(p.id, notaDevolucion).then(() => avisar("Preventa devuelta a revisión. Se avisó al equipo."))); }}>Devolver a revisión</button>
+          </>
+        }>
+          <label className="campo"><span>¿Qué hay que corregir?</span>
+            <textarea rows={3} value={notaDevolucion} placeholder="Por ejemplo: el Packing List no coincide con el BL" onChange={(e) => setNotaDevolucion(e.target.value)} /></label>
+          <p className="tenue">La preventa vuelve a «En revisión»: quien la creó puede editarla y subir el Packing List corregido, y después hay que revisarla otra vez.</p>
+        </Modal>
+      )}
       {enviando && <EnviarPreventa p={p} repo={repo} onCerrar={() => setEnviando(false)}
         onEnviada={async (bl) => { setEnviando(false); await onEnviada(bl); }} />}
     </Modal>
   );
 }
 
-/** Al darla por lista: fecha de salida, ETA y lo que aún falte (BL y números de contenedor). */
+/** Al pasarla a Envíos: fecha de salida, ETA y lo que aún falte (BL y números de contenedor). */
 function EnviarPreventa({ p, repo, onCerrar, onEnviada }: { p: Preventa; repo: Repositorio; onCerrar: () => void; onEnviada: (bl: string) => Promise<void> }) {
   const [salida, setSalida] = useState(hoyIso());
   const [eta, setEta] = useState("");
@@ -233,7 +262,7 @@ function EnviarPreventa({ p, repo, onCerrar, onEnviada }: { p: Preventa; repo: R
   }
 
   return (
-    <Modal titulo="Listo para enviar" onCerrar={onCerrar} pie={
+    <Modal titulo="Pasar a Envíos" onCerrar={onCerrar} pie={
       <>
         <button className="boton" onClick={onCerrar}>Volver</button>
         <button type="submit" form="enviar-preventa" className="boton principal" disabled={trabajando}>{trabajando ? "Enviando…" : "Pasar a Envíos"}</button>

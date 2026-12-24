@@ -9,6 +9,7 @@ import { Tipo } from "./ui";
 
 const PESTANAS: { valor: EstadoPreventa; nombre: string; vacio: string }[] = [
   { valor: "revision", nombre: "En revisión", vacio: "No hay preventas en revisión. Crea una con «Nueva preventa»." },
+  { valor: "revisada", nombre: "Revisadas", vacio: "No hay preventas revisadas esperando pasar a Envíos." },
   { valor: "enviada", nombre: "Enviadas", vacio: "Todavía no se ha enviado ninguna preventa." },
   { valor: "cancelada", nombre: "Canceladas", vacio: "No hay preventas canceladas." },
 ];
@@ -18,9 +19,15 @@ const chip = (nombre: string, r: Revision) => (
 );
 
 /** Pantalla de preventas: ventas registradas antes de confirmarse, que otra persona revisa antes de pasarlas a Envíos. */
-export default function Preventas({ repo, catalogos, contenedores, miId, onEnvioCreado, avisar }: {
+export default function Preventas({ repo, catalogos, contenedores, miId, onEnvioCreado, avisar, abrirId, onAbierta, onAvisos, revisorDistinto }: {
   repo: Repositorio; catalogos: Catalogos; contenedores: Contenedor[]; miId: string;
   onEnvioCreado: () => Promise<void>; avisar: (m: string, error?: boolean) => void;
+  /** Preventa que hay que abrir al entrar (viene de una notificación). */
+  abrirId?: string | null; onAbierta?: () => void;
+  /** Se llama después de cada cambio para refrescar los avisos. */
+  onAvisos?: () => void;
+  /** Si es true, quien creó la preventa no puede revisarla. */
+  revisorDistinto: boolean;
 }) {
   const [lista, setLista] = useState<Preventa[] | null>(null);
   const [docs, setDocs] = useState<Documento[]>([]);
@@ -30,14 +37,21 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
   const [formulario, setFormulario] = useState<{ preventa: Preventa | null } | null>(null);
 
   const cargar = useCallback(async () => {
-    try { const [l, d] = await Promise.all([repo.preventas(), repo.documentosPreventa().catch(() => [])]); setLista(l); setDocs(d); setError(""); } catch (e) { setError((e as Error).message); }
-  }, [repo]);
+    try { const [l, d] = await Promise.all([repo.preventas(), repo.documentosPreventa().catch(() => [])]); setLista(l); setDocs(d); setError(""); onAvisos?.(); } catch (e) { setError((e as Error).message); }
+  }, [repo, onAvisos]);
   useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    const p = abrirId ? lista?.find((x) => x.id === abrirId) : null;
+    if (!p) return;
+    setPestana(p.estado); setAbierta(p.id); onAbierta?.();
+  }, [abrirId, lista, onAbierta]);
 
   const visibles = useMemo(() => (lista ?? []).filter((p) => p.estado === pestana), [lista, pestana]);
   const cuenta = (e: EstadoPreventa) => (lista ?? []).filter((p) => p.estado === e).length;
   const docsDe = (id: string) => docs.filter((d) => d.envioId === id && !d.quitado).length;
   const actual = lista?.find((p) => p.id === abierta) ?? null;
+  const estadoActual = actual?.estado;
+  useEffect(() => { if (estadoActual) setPestana(estadoActual); }, [estadoActual]); // al marcarla revisada, la lista sigue a la preventa
 
   async function guardar(e: PreventaEntrada, archivos: File[]) {
     const id = await repo.guardarPreventa(e);
@@ -46,7 +60,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
     setFormulario(null);
     await Promise.all([cargar(), onEnvioCreado()]); // también refresca los catálogos: la preventa pudo crear nombres nuevos
     if (fallidos.length) avisar(`La preventa se guardó, pero no se pudo subir: ${fallidos.join(", ")}. Súbelo desde el detalle de la preventa.`, true);
-    else avisar(e.id ? "Preventa actualizada." : "Preventa creada. Otra persona debe revisarla.");
+    else avisar(e.id ? "Preventa actualizada." : "Preventa creada. Quedó en revisión y se avisó al equipo.");
   }
 
   return (
@@ -81,7 +95,9 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
                   </span>
                   <span className="meta">{p.bl ?? "Sin BL"} · {p.importadora} · creada por {p.creadoPor}, {fecha(p.creadoEn)}{docsDe(p.id) > 0 && ` · ${docsDe(p.id)} ${docsDe(p.id) === 1 ? "documento" : "documentos"}`}</span>
                   {p.estado === "revision" && <span className="chips">{chip("Deudas", p.deudas)}</span>}
-                  {p.estado === "enviada" && <span className="meta">Revisada por {p.revisadoPor}. Salida {fecha(p.salida)}, ETA {fecha(p.eta)}</span>}
+                  {p.estado === "revision" && p.devueltaNota && <span className="meta devuelta">Devuelta por {p.devueltaPor}: {p.devueltaNota}</span>}
+                  {p.estado === "revisada" && <span className="meta">Revisada por {p.revisadaPor}, {fecha(p.revisadaEn)}. Lista para pasar a Envíos.</span>}
+                  {p.estado === "enviada" && <span className="meta">Revisada por {p.revisadaPor ?? p.revisadoPor}. Salida {fecha(p.salida)}, ETA {fecha(p.eta)}</span>}
                   {p.estado === "cancelada" && <span className="meta">Cancelada por {p.canceladaPor}: {p.motivo}</span>}
                 </button>
               </li>
@@ -91,7 +107,7 @@ export default function Preventas({ repo, catalogos, contenedores, miId, onEnvio
       </section>
 
       {actual && (
-        <PreventaDetalle key={actual.id} p={actual} docs={docs.filter((d) => d.envioId === actual.id)} repo={repo} miId={miId} onCambio={cargar} avisar={avisar}
+        <PreventaDetalle key={actual.id} p={actual} docs={docs.filter((d) => d.envioId === actual.id)} repo={repo} miId={miId} revisorDistinto={revisorDistinto} onCambio={cargar} avisar={avisar}
           onEditar={() => setFormulario({ preventa: actual })} onCerrar={() => setAbierta(null)}
           onEnviada={async (bl) => { setAbierta(null); setPestana("enviada"); await Promise.all([cargar(), onEnvioCreado()]); avisar(`Preventa enviada. El BL ${bl} ya está en Envíos.`); }} />
       )}

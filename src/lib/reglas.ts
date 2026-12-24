@@ -263,9 +263,9 @@ export function verificarLocal(
 }
 
 /** Qué falta para poder darla por lista para enviar. Vacío = se puede. */
-export function pendientesPreventa(p: Preventa, v: VerificacionPreventa | null, miId: string): string[] {
+export function pendientesPreventa(p: Preventa, v: VerificacionPreventa | null, miId: string, revisorDistinto = true): string[] {
   const faltan: string[] = [];
-  if (p.creadoPorId === miId) faltan.push("La debe dar por lista otra persona, no quien la creó.");
+  if (revisorDistinto && p.creadoPorId === miId) faltan.push("La debe revisar otra persona, no quien la creó.");
   if (p.deudas.ok !== true) faltan.push("Deudas del cliente en la importadora: falta dejarlo en orden.");
   if (!v) { faltan.push("Comprobando INHEM, contenedores restantes, licencia y acreditación…"); return faltan; }
   if (v.licencia.estado === "sin_registro") faltan.push("El cliente no tiene fecha de licencia sanitaria. Regístrala en Catálogos, apartado Clientes.");
